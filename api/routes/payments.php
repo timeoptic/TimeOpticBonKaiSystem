@@ -2,6 +2,8 @@
 /** Money received — against an order, a case, or a walk-in sale. */
 declare(strict_types=1);
 
+require_once __DIR__ . '/../core/CardTypes.php';
+
 GET('/api/payments', function (array $req) {
     $q     = $req['query'];
     $where = ['p.cancelled_at IS NULL'];
@@ -68,6 +70,12 @@ POST('/api/payments', function (array $req) {
     $kindIn = str_or($body['kind'] ?? null);
     $kind   = in_array($kindIn, ['deposit', 'partial', 'full', 'final', 'unpaid'], true) ? $kindIn : 'partial';
     $method = $unpaid ? '' : (str_or($body['method'] ?? null, 'Cash') ?: 'Cash');
+    /* ประเภทบัตร (ร้านขอ 4 ธ.ค. 2026) — บังคับเมื่อรับด้วยบัตร ไม่รู้ให้เลือก "ไม่ทราบ" ·
+       วิธีอื่นทิ้งค่าที่ติดมาเสมอ ไม่เก็บประเภทบัตรบนเงินสด/โอน */
+    $cardType = isCardMethod($method) ? cardTypeOr($body['card_type'] ?? null) : null;
+    if (isCardMethod($method) && $cardType === null) {
+        throw new HttpError(400, 'กรุณาเลือกประเภทบัตร', ['reason' => 'card_type_required']);
+    }
 
     $orderId = int_or($body['order_id'] ?? null);
     $caseId  = int_or($body['case_id'] ?? null);
@@ -77,7 +85,7 @@ POST('/api/payments', function (array $req) {
         bad('บันทึก "ยังไม่ชำระ" ต้องผูกกับออเดอร์');
     }
 
-    $id = Db::tx(function (Tx $q) use ($body, $amount, $kind, $method, $receivedBy, $orderId, $caseId, $unpaid) {
+    $id = Db::tx(function (Tx $q) use ($body, $amount, $kind, $method, $cardType, $receivedBy, $orderId, $caseId, $unpaid) {
         /* ด่านกันบันทึกเงินผิด — เหตุการณ์จริง 11 ก.ย. 2026 ออเดอร์ 10459 ถูกบันทึก
            ฿2,900 สามครั้งห่างกันไม่กี่วินาที · หน้าเว็บกันแล้วก็จริง แต่แท็บที่สองหรือ
            เครื่องที่สองไม่รู้เรื่องนั้น ด่านจริงจึงต้องอยู่ที่นี่
@@ -163,14 +171,15 @@ POST('/api/payments', function (array $req) {
         }
 
         $r = $q->run(
-            'INSERT INTO payments (case_id, order_id, sale_id, kind, method, amount,
+            'INSERT INTO payments (case_id, order_id, sale_id, kind, method, card_type, amount,
                reference, received_by, paid_at, notes, source)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
             int_or($body['case_id'] ?? null),
             int_or($body['order_id'] ?? null),
             int_or($body['sale_id'] ?? null),
             $kind,
             $method,
+            $cardType,
             $amount,
             nul($body['reference'] ?? null),
             $receivedBy,
@@ -193,7 +202,8 @@ POST('/api/payments', function (array $req) {
             'entity'      => 'payment',
             'entity_id'   => $r['insertId'],
             'employee_id' => $receivedBy,
-            'note'        => $unpaid ? 'ยังไม่ชำระ — ลูกค้าจะชำระตอนรับของ' : "$kind $amount ($method)",
+            'note'        => $unpaid ? 'ยังไม่ชำระ — ลูกค้าจะชำระตอนรับของ'
+                : "$kind $amount ($method" . ($cardType ? ' · ' . CARD_TYPES[$cardType] : '') . ')',
         ]);
         /* ส่งมอบก่อนแล้วมาจ่ายส่วนที่ค้างทีหลัง — จ่ายครบเมื่อไหร่ออเดอร์ปิดเอง */
         $caseOfOrder = int_or($body['case_id'] ?? null);
@@ -271,6 +281,14 @@ PUT('/api/payments/:id', function (array $req) {
         ProcessStaff::check('payment', int_or($p['case_id']), $receivedBy, int_or($p['received_by']));
         $kind   = array_key_exists((string) ($body['kind'] ?? ''), PAYMENT_KIND_TH) ? (string) $body['kind'] : $p['kind'];
         $method = str_or($body['method'] ?? null) ?: $p['method'];
+        /* ประเภทบัตร — ไม่ส่งมา = คงค่าเดิม · เปลี่ยนเป็นวิธีอื่นแล้วล้างทิ้ง · รายการบัตรเก่าที่
+           ไม่เคยมีประเภทแก้ช่องอื่นได้ตามปกติ แต่เปลี่ยนวิธีมาเป็นบัตร หรือเคยมีประเภทแล้ว ต้องมีค่า */
+        $cardType = array_key_exists('card_type', $body) ? cardTypeOr($body['card_type']) : nul($p['card_type'] ?? null);
+        if (!isCardMethod($method)) {
+            $cardType = null;
+        } elseif ($cardType === null && (!isCardMethod($p['method']) || nul($p['card_type'] ?? null) !== null)) {
+            throw new HttpError(400, 'กรุณาเลือกประเภทบัตร', ['reason' => 'card_type_required']);
+        }
         $paidAt = str_or($body['paid_at'] ?? null) ?: (string) $p['paid_at'];
         if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/', $paidAt)) {
             bad('วันเวลาที่รับเงินไม่ถูกต้อง');
@@ -283,6 +301,7 @@ PUT('/api/payments/:id', function (array $req) {
             'amount'      => round2((float) $p['amount']),
             'kind'        => $p['kind'],
             'method'      => $p['method'],
+            'card_type'   => nul($p['card_type'] ?? null),
             'reference'   => nul($p['reference']),
             'received_by' => (int) $p['received_by'],
             'paid_at'     => (string) $p['paid_at'],
@@ -291,6 +310,7 @@ PUT('/api/payments/:id', function (array $req) {
             'amount'      => round2($amount),
             'kind'        => $kind,
             'method'      => $method,
+            'card_type'   => $cardType,
             'reference'   => nul($body['reference'] ?? null),
             'received_by' => $receivedBy,
             'paid_at'     => $paidAt,
@@ -326,8 +346,8 @@ PUT('/api/payments/:id', function (array $req) {
         }
 
         $q->run(
-            'UPDATE payments SET amount = ?, kind = ?, method = ?, reference = ?, received_by = ?, paid_at = ? WHERE id = ?',
-            $amount, $kind, $method, $after['reference'], $receivedBy, $paidAt, $id
+            'UPDATE payments SET amount = ?, kind = ?, method = ?, card_type = ?, reference = ?, received_by = ?, paid_at = ? WHERE id = ?',
+            $amount, $kind, $method, $cardType, $after['reference'], $receivedBy, $paidAt, $id
         );
 
         $oldReceiver = $q->get('SELECT employee_name FROM employees WHERE id = ?', $before['received_by'])['employee_name'] ?? '—';
@@ -335,6 +355,7 @@ PUT('/api/payments/:id', function (array $req) {
             'amount'      => ['จำนวน', fn($v) => number_format((float) $v, 2)],
             'kind'        => ['ประเภท', fn($v) => PAYMENT_KIND_TH[$v] ?? (string) $v],
             'method'      => ['วิธีชำระ', fn($v) => (string) $v],
+            'card_type'   => ['ประเภทบัตร', fn($v) => $v === null ? '—' : (CARD_TYPES[$v] ?? (string) $v)],
             'reference'   => ['อ้างอิง', fn($v) => $v ?? '—'],
             'received_by' => ['ผู้รับเงิน', fn($v) => $v === $before['received_by'] ? $oldReceiver : $receiver['employee_name']],
             'paid_at'     => ['รับเมื่อ', fn($v) => substr((string) $v, 0, 16)],

@@ -30,6 +30,8 @@ import { useConfirm } from '../../../../../components/Confirm.jsx';
 import { Badge, Card, CardFold, Field, FormGrid, Kv, Row, Split, Stack } from '../../../../../components/ui.jsx';
 import { Select } from '../../../../../components/Selects.jsx';
 import { StepEmployeeSelect, useStepEmployees } from '../../../../../components/StepEmployeeSelect.jsx';
+import { CardTypeField } from '../../../../../components/CardTypeField.jsx';
+import { cardTypeLabel, isCardMethod } from '../../../../../lib/cardTypes.js';
 import { useProcessActions } from '../../../../../components/ProcessShell.jsx';
 import { useMeta } from '../../../../../contexts/MetaContext.jsx';
 import { custName, fmtDate, fmtDateTime, money, nowLocal, toStamp } from '../../../../../lib/format.js';
@@ -212,6 +214,9 @@ export function DeliveryPanel({ c, reload }) {
     .filter((f) => isPreviewable(f.type) && urlOfSlip(f))
     .map((f) => ({ key: f.name + f.size, file: f, src: urlOfSlip(f), alt: f.name, name: f.name }));
   const [method, setMethod] = useState(null);
+  /* ประเภทบัตร — บังคับเมื่อเลือก Credit Card (กติกาเดียวกับขั้นชำระเงิน) · เปลี่ยนวิธีแล้วล้าง */
+  const [cardType, setCardType] = useState('');
+  const needCard = isCardMethod(method);
   const [receivedBy, setReceivedBy] = useState('');
   const [paidAt, setPaidAt] = useState(nowLocal());
   const [note, setNote] = useState('');
@@ -234,7 +239,7 @@ export function DeliveryPanel({ c, reload }) {
     : overpay ? `จำนวนเงินที่รับต้องไม่เกินยอดคงเหลือ ${money(balance)}` : null;
   /* ผู้รับเงินบังคับเหมือนขั้นชำระเงิน — POST /api/payments ปฏิเสธแถวที่ไม่มีคนรับ
      จอนี้จึงต้องถามก่อน ไม่ใช่ปล่อยให้กดแล้วเด้ง error จากเซิร์ฟเวอร์ */
-  const canSubmit = entered > 0 && !overpay && !!method && !!receivedBy && !saving;
+  const canSubmit = entered > 0 && !overpay && !!method && (!needCard || !!cardType) && !!receivedBy && !saving;
 
   const sendSlip = async (file, paymentId) => {
     const form = new FormData();
@@ -252,6 +257,7 @@ export function DeliveryPanel({ c, reload }) {
     if (!entered) return err(new Error('กรุณาระบุจำนวนเงินที่รับ'));
     if (overpay) return err(new Error(amountError));
     if (!method) return err(new Error('กรุณาเลือกช่องทางการชำระเงิน'));
+    if (needCard && !cardType) return err(new Error('กรุณาเลือกประเภทบัตร'));
     if (!receivedBy) return err(new Error('กรุณาเลือกผู้รับเงิน'));
     setSaving(true);
     try {
@@ -260,6 +266,7 @@ export function DeliveryPanel({ c, reload }) {
         order_id: o.id || null,
         kind: kindFor(paid, entered, balance),
         method,
+        card_type: needCard ? cardType : '',
         amount: entered,
         received_by: receivedBy,
         paid_at: toStamp(paidAt),
@@ -289,6 +296,7 @@ export function DeliveryPanel({ c, reload }) {
       if (slipRef.current) slipRef.current.value = '';
       setAmount('');
       setNote('');
+      setCardType('');
       if (slipFailed) {
         err(new Error(`บันทึกการรับเงินแล้ว แต่แนบสลิปไม่สำเร็จ ${slipFailed} ไฟล์ — แนบซ้ำได้จากประวัติด้านล่าง`));
       } else {
@@ -421,7 +429,10 @@ export function DeliveryPanel({ c, reload }) {
                   ) : (
                     <>
                       <b>{money(p.amount)}</b>
-                      <span className="muted">{methodLabel[p.method] || p.method}</span>
+                      <span className="muted">
+                        {methodLabel[p.method] || p.method}
+                        {p.card_type ? ` · ${cardTypeLabel(p.card_type)}` : ''}
+                      </span>
                     </>
                   )}
                   {p.cancelled_at ? <Badge kind="danger">ยกเลิกแล้ว</Badge> : null}
@@ -599,13 +610,14 @@ export function DeliveryPanel({ c, reload }) {
                           key={v}
                           className={`chip-btn ${method === v ? 'active' : ''}`}
                           aria-pressed={method === v}
-                          onClick={() => setMethod(v)}
+                          onClick={() => { setMethod(v); if (!isCardMethod(v)) setCardType(''); }}
                         >
                           <Icon name={METHOD_ICON[v] || 'coins'} /> {methodLabel[v] || v}
                         </button>
                       ))}
                     </Row>
                   </div>
+                  {needCard ? <CardTypeField id="dlv-card-type" value={cardType} onChange={setCardType} /> : null}
                 </div>
 
                 <FormGrid>

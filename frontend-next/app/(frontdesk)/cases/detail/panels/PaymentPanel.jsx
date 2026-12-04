@@ -19,6 +19,8 @@ import { useToast } from '../../../../../components/Toast.jsx';
 import { useConfirm } from '../../../../../components/Confirm.jsx';
 import { Badge, Card, Field, FormGrid, Row, Split } from '../../../../../components/ui.jsx';
 import { StepEmployeeSelect } from '../../../../../components/StepEmployeeSelect.jsx';
+import { CardTypeField } from '../../../../../components/CardTypeField.jsx';
+import { cardTypeLabel, isCardMethod } from '../../../../../lib/cardTypes.js';
 import { Icon } from '../../../../../components/Icon.jsx';
 import { EditGate } from '../../../../../components/EditLock.jsx';
 import { useMeta } from '../../../../../contexts/MetaContext.jsx';
@@ -49,6 +51,9 @@ const METHOD_ICON = {
   Cash: 'banknote', Transfer: 'coins', QR: 'chart', Credit: 'card',
   ThungNgern: 'moneyBag', Other: 'tag',
 };
+
+/* ไอคอนของปุ่มวิธีชำระแบบใหญ่ในฟอร์มรับเงินใหม่ — ไม่มีในนี้ใช้ METHOD_ICON */
+const TILE_ICON = { ThungNgern: 'moneyBag', BBL: 'bank', Cash: 'banknote', 'Credit Card': 'card' };
 
 const SLIP_KIND = 'payment_slip';
 const ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf';
@@ -257,8 +262,10 @@ function SlipDropCard({ files, onChange }) {
 
       <button type="button" className="slip-drop-zone" onClick={() => inputRef.current?.click()}>
         <span className="slip-drop-icon"><Icon name="upload" /></span>
-        <b>ลากสลิปมาวางที่นี่ หรือกดเพื่อเลือกไฟล์</b>
-        <span className="muted">รูปหรือ PDF · แนบได้หลายไฟล์ · ผูกกับรายการนี้</span>
+        <span className="slip-drop-text">
+          <b>ลากสลิปมาวางที่นี่ หรือกดเพื่อเลือกไฟล์</b>
+          <span className="muted">รูปหรือ PDF · แนบได้หลายไฟล์ · สูงสุด 8 MB / ไฟล์</span>
+        </span>
       </button>
 
       {files.length > 0 ? (
@@ -321,6 +328,7 @@ function PaymentEditDialog({ p, c, onClose, onSaved }) {
   const [amount, setAmount] = useState(String(Number(p.amount)));
   const [kind, setKind] = useState(p.kind);
   const [method, setMethod] = useState(p.method || 'Cash');
+  const [cardType, setCardType] = useState(p.card_type || '');
   const [reference, setReference] = useState(p.reference || '');
   const [receivedBy, setReceivedBy] = useState(p.received_by ? String(p.received_by) : '');
   const [paidAt, setPaidAt] = useState(p.paid_at || '');
@@ -345,6 +353,8 @@ function PaymentEditDialog({ p, c, onClose, onSaved }) {
     ['จำนวนเงิน', money(p.amount), money(entered), Number(p.amount) !== entered],
     ['ประเภท', KIND_LABEL[p.kind] || p.kind, KIND_LABEL[kind] || kind, p.kind !== kind],
     ['วิธีชำระ', methodLabel[p.method] || p.method, methodLabel[method] || method, p.method !== method],
+    ['ประเภทบัตร', cardTypeLabel(p.card_type) || '—', (isCardMethod(method) && cardTypeLabel(cardType)) || '—',
+      (p.card_type || '') !== (isCardMethod(method) ? cardType : '')],
     ['อ้างอิง', p.reference || '—', reference.trim() || '—', (p.reference || '') !== reference.trim()],
     ['ผู้รับเงิน', empName(p.received_by), empName(receivedBy), String(p.received_by || '') !== receivedBy],
     ['รับเมื่อ', fmtDateTime(p.paid_at), fmtDateTime(stampOf(paidAt)), stampOf(p.paid_at) !== stampOf(paidAt)],
@@ -356,7 +366,9 @@ function PaymentEditDialog({ p, c, onClose, onSaved }) {
     ? 'จำนวนเงินต้องมากกว่า 0'
     : over
       ? `แก้เกินยอดคงเหลือไม่ได้ — รายการนี้แก้ได้ไม่เกิน ${money(max)}`
-      : !receivedBy ? 'เลือกผู้รับเงิน' : null;
+      : !receivedBy ? 'เลือกผู้รับเงิน'
+        /* รายการบัตรเก่าที่ไม่เคยมีประเภท แก้ช่องอื่นได้ — บังคับเมื่อเปลี่ยนมาเป็นบัตร หรือเคยมีประเภทแล้ว (กติกาเดียวกับ API) */
+        : isCardMethod(method) && !cardType && (!isCardMethod(p.method) || p.card_type) ? 'เลือกประเภทบัตร' : null;
   const canSave = !busy && !blocked && changes.length > 0 && reason.trim() !== '';
 
   const save = async () => {
@@ -387,6 +399,7 @@ function PaymentEditDialog({ p, c, onClose, onSaved }) {
         amount,
         kind,
         method,
+        card_type: isCardMethod(method) ? cardType : '',
         reference: reference.trim(),
         received_by: receivedBy,
         paid_at: stampOf(paidAt),
@@ -459,6 +472,9 @@ function PaymentEditDialog({ p, c, onClose, onSaved }) {
                   ))}
                 </Row>
               </div>
+              {isCardMethod(method) ? (
+                <CardTypeField id="pe-card-type" value={cardType} onChange={setCardType} />
+              ) : null}
             </div>
           </div>
 
@@ -518,6 +534,12 @@ export function PaymentPanel({ c, reload }) {
   const [slipView, setSlipView] = useState(null);
   const [attachTo, setAttachTo] = useState(null);  // payment a slip is being added to
   const [method, setMethod] = useState('Cash');
+  /* ประเภทบัตร — มีค่าเฉพาะตอนเลือก Credit Card · เปลี่ยนวิธีชำระแล้วล้างทิ้งเสมอ */
+  const [cardType, setCardType] = useState('');
+  const chooseMethod = (v) => {
+    setMethod(v);
+    if (!isCardMethod(v)) setCardType('');
+  };
   const [kind, setKind] = useState(Number(c.paid) > 0 ? 'final' : 'deposit');
   const [amount, setAmount] = useState(Number(c.balance) > 0 ? String(c.balance) : '');
   const [receivedBy, setReceivedBy] = useState('');
@@ -571,6 +593,7 @@ export function PaymentPanel({ c, reload }) {
   const missingBeforeSave = [
     c.order?.appointment_date ? null : 'วันนัดรับ',
     receivedBy ? null : (isUnpaid ? 'ผู้บันทึก' : 'ผู้รับเงิน'),
+    !isUnpaid && isCardMethod(method) && !cardType ? 'ประเภทบัตร' : null,
   ].filter(Boolean);
   const blockedReason = isUnpaid
     ? unpaidReason
@@ -619,6 +642,7 @@ export function PaymentPanel({ c, reload }) {
         ['จำนวนเงิน', money(enteredAmount)],
         ['ประเภท', KIND_LABEL[kind] || kind],
         ['วิธีชำระ', methodLabel[method] || method],
+        ...(isCardMethod(method) ? [['ประเภทบัตร', cardTypeLabel(cardType)]] : []),
         ['ผู้รับเงิน', employeeName],
         ['คงเหลือหลังรับ', priced ? money(afterThis) : 'ออเดอร์ยังไม่มีราคา'],
       ];
@@ -643,6 +667,7 @@ export function PaymentPanel({ c, reload }) {
       ...body,
       kind,
       method: isUnpaid ? '' : method,
+      card_type: !isUnpaid && isCardMethod(method) ? cardType : '',
       amount: isUnpaid ? 0 : amount,
       paid_at: toStamp(body.paid_at),
       case_id: c.id,
@@ -667,6 +692,7 @@ export function PaymentPanel({ c, reload }) {
         : slips.length ? `บันทึกการรับเงินและแนบสลิป ${slips.length} ไฟล์แล้ว` : 'บันทึกการรับเงินแล้ว');
       setSlips([]);
       setAmount('');
+      setCardType('');
       /* บันทึก "ยังไม่ชำระ" ได้ครั้งเดียว — ค้างประเภทนี้ไว้ ปุ่มจะขึ้นเหตุผลว่าบันทึกไปแล้วทันที */
       if (isUnpaid) setKind(Number(c.paid) > 0 ? 'final' : 'deposit');
       form.reset();
@@ -725,9 +751,16 @@ export function PaymentPanel({ c, reload }) {
 
       <PickupDateCard c={c} reload={reload} />
 
-      <Card title="รับเงินเข้ามาใหม่">
+      <Card className="pay-new">
+        <div className="pay-new-head">
+          <span className="pay-new-icon"><Icon name="wallet" /></span>
+          <div>
+            <h2>รับเงินเข้ามาใหม่</h2>
+            <p>บันทึกรายการรับชำระเงิน</p>
+          </div>
+        </div>
         <form onSubmit={add}>
-          <div className="pay-form">
+          <div className="pay-new-top">
             <div className="pay-amount">
               <label>จำนวนเงินที่รับ</label>
               <div className="pay-amount-input">
@@ -741,7 +774,7 @@ export function PaymentPanel({ c, reload }) {
                   disabled={isUnpaid}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  placeholder="0"
+                  placeholder="0.00"
                 />
               </div>
               {left > 0 && !isUnpaid && (
@@ -754,66 +787,75 @@ export function PaymentPanel({ c, reload }) {
                   </button>
                 </Row>
               )}
-              <div className={`pay-after ${(isUnpaid ? !!unpaidReason : overpay) ? 'over' : afterThis === 0 && enteredAmount > 0 ? 'clear' : ''}`}>
-                {isUnpaid ? (
-                  unpaidReason
-                    ? <b>{unpaidReason}</b>
-                    : <>ลูกค้ายังไม่ชำระ — ยอดค้าง <b>{money(left)}</b> ไปเก็บตอนส่งมอบ</>
-                ) : fullyPaid ? (
-                  <><b>ชำระครบแล้ว</b> — ไม่มียอดคงเหลือให้รับเพิ่ม</>
-                ) : !priced ? (
-                  c.order
-                    ? <>ออเดอร์ยังไม่มีราคา — รับเป็น <b>มัดจำ</b> ได้ · เคลมที่ไม่คิดเงิน ใส่ <b>0</b> แล้วบันทึก</>
-                    : <>ออเดอร์ยังไม่มีราคา — รับเป็น <b>มัดจำ</b> ได้</>
-                ) : enteredAmount > 0 ? (
-                  overpay
-                    ? <>รับ {money(enteredAmount)} — <b>เกินยอดคงเหลือ {money(enteredAmount - left)} รับไม่ได้</b></>
-                    : afterThis === 0
-                      ? <>รับ {money(enteredAmount)} — <b>ครบยอดพอดี</b></>
-                      : <>รับ {money(enteredAmount)} — เหลืออีก <b>{money(afterThis)}</b></>
-                ) : <>ยังไม่ได้ใส่จำนวน — คงเหลือ <b>{money(left)}</b></>}
-              </div>
             </div>
 
-            <div className="pay-choices">
-              <div>
-                <label>ประเภท</label>
-                <Row style={{ gap: 6 }}>
-                  {NEW_KINDS.map(([v, label]) => (
-                    <button
-                      type="button"
-                      key={v}
-                      className={`chip-btn ${kind === v ? 'active' : ''}`}
-                      onClick={() => chooseKind(v)}
-                      /* ไม่ปิดปุ่มเมื่อบันทึกไม่ได้ — ปุ่มเทาที่บอกเหตุผลแค่ใน tooltip อ่านไม่ออกบน iPad
-                         (ร้านเจอ 14 ก.ย. 2026) · กดแล้วเหตุผลขึ้นใต้จำนวนเงิน และปุ่มบันทึกล็อกแทน */
-                      title={v === UNPAID ? unpaidReason || 'ลูกค้าจะมาชำระตอนรับของ' : undefined}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </Row>
-              </div>
-              {/* ยังไม่ชำระ = ยังไม่มีเงินผ่านมือใคร จึงไม่มีวิธีชำระให้เลือก */}
-              {isUnpaid ? null : (
-                <div>
-                  <label>วิธีชำระ</label>
-                  <Row style={{ gap: 6 }}>
-                    {methods.map((v) => (
-                      <button
-                        type="button"
-                        key={v}
-                        className={`chip-btn ${method === v ? 'active' : ''}`}
-                        onClick={() => setMethod(v)}
-                      >
-                        <Icon name={METHOD_ICON[v] || 'coins'} /> {methodLabel[v] || v}
-                      </button>
-                    ))}
-                  </Row>
-                </div>
-              )}
+            <div className="pay-new-kind">
+              <label>ประเภทการรับเงิน</label>
+              <Row style={{ gap: 8 }}>
+                {NEW_KINDS.map(([v, label]) => (
+                  <button
+                    type="button"
+                    key={v}
+                    className={`chip-btn ${kind === v ? 'active' : ''}`}
+                    onClick={() => chooseKind(v)}
+                    /* ไม่ปิดปุ่มเมื่อบันทึกไม่ได้ — ปุ่มเทาที่บอกเหตุผลแค่ใน tooltip อ่านไม่ออกบน iPad
+                       (ร้านเจอ 14 ก.ย. 2026) · กดแล้วเหตุผลขึ้นใต้จำนวนเงิน และปุ่มบันทึกล็อกแทน */
+                    title={v === UNPAID ? unpaidReason || 'ลูกค้าจะมาชำระตอนรับของ' : undefined}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </Row>
             </div>
           </div>
+
+          <div className={`pay-after pay-new-note ${(isUnpaid ? !!unpaidReason : overpay) ? 'over' : afterThis === 0 && enteredAmount > 0 ? 'clear' : ''}`}>
+            <Icon name="info" />
+            <span>
+              {isUnpaid ? (
+                unpaidReason
+                  ? <b>{unpaidReason}</b>
+                  : <>ลูกค้ายังไม่ชำระ — ยอดค้าง <b>{money(left)}</b> ไปเก็บตอนส่งมอบ</>
+              ) : fullyPaid ? (
+                <><b>ชำระครบแล้ว</b> — ไม่มียอดคงเหลือให้รับเพิ่ม</>
+              ) : !priced ? (
+                c.order
+                  ? <>ออเดอร์ยังไม่มีราคา — รับเป็น <b>มัดจำ</b> ได้ · เคลมที่ไม่คิดเงิน ใส่ <b>0</b> แล้วบันทึก</>
+                  : <>ออเดอร์ยังไม่มีราคา — รับเป็น <b>มัดจำ</b> ได้</>
+              ) : enteredAmount > 0 ? (
+                overpay
+                  ? <>รับ {money(enteredAmount)} — <b>เกินยอดคงเหลือ {money(enteredAmount - left)} รับไม่ได้</b></>
+                  : afterThis === 0
+                    ? <>รับ {money(enteredAmount)} — <b>ครบยอดพอดี</b></>
+                    : <>รับ {money(enteredAmount)} — เหลืออีก <b>{money(afterThis)}</b></>
+              ) : <>ยังไม่ได้ใส่จำนวน — คงเหลือ <b>{money(left)}</b></>}
+            </span>
+          </div>
+
+          {/* ยังไม่ชำระ = ยังไม่มีเงินผ่านมือใคร จึงไม่มีวิธีชำระให้เลือก */}
+          {isUnpaid ? null : (
+            <div className="pay-new-section">
+              <h3 className="pay-new-title">วิธีชำระเงิน</h3>
+              <div className="pay-method-grid" role="group" aria-label="วิธีชำระเงิน">
+                {methods.map((v) => (
+                  <button
+                    type="button"
+                    key={v}
+                    className={`pay-method ${method === v ? 'active' : ''}`}
+                    aria-pressed={method === v}
+                    onClick={() => chooseMethod(v)}
+                  >
+                    <Icon name={TILE_ICON[v] || METHOD_ICON[v] || 'coins'} />
+                    <span>{methodLabel[v] || v}</span>
+                    {method === v ? <span className="pay-method-tick"><Icon name="check" /></span> : null}
+                  </button>
+                ))}
+              </div>
+              {isCardMethod(method) ? (
+                <CardTypeField id="pay-card-type" value={cardType} onChange={setCardType} band />
+              ) : null}
+            </div>
+          )}
 
           <FormGrid>
             {isUnpaid ? null : <Field label="อ้างอิง (เลขที่โอน / เลขอนุมัติ)"><input name="reference" /></Field>}
@@ -831,14 +873,14 @@ export function PaymentPanel({ c, reload }) {
                 เพราะใบรับเงินที่ย้อนเวลาได้ ทำให้ตอนปิดยอดสิ้นวันตอบไม่ได้ว่าเงินก้อนนี้
                 เข้าลิ้นชักตอนไหนจริง ๆ · ก่อนหน้านี้เป็น defaultValue ที่ค้างอยู่ที่เวลา
                 ตอนเปิดหน้า รับเงินใบที่สองของบ่ายนั้นจึงติดเวลาของใบแรกไปด้วย */}
-            <Field label="รับเมื่อ" hint="ระบบประทับเวลาให้ตอนกดบันทึก">
+            <Field label="รับเมื่อ" hint="ระบบประทับเวลาให้อัตโนมัติ">
               <DateTimeField name="paid_at" readOnly value={clockNow} />
             </Field>
           </FormGrid>
 
           {isUnpaid ? null : <SlipDropCard files={slips} onChange={setSlips} />}
 
-          <div className="pay-actions">
+          <div className="pay-actions pay-new-actions">
             {blockedReason ? (
               <span className="process-blockers">{blockedReason}</span>
             ) : missingBeforeSave.length ? (
@@ -883,6 +925,7 @@ export function PaymentPanel({ c, reload }) {
                     <Badge kind={KIND_BADGE[p.kind] || 'gray'}>{KIND_LABEL[p.kind] || p.kind}</Badge>
                     <span className="muted">
                       {isUnpaidRow(p) ? 'ลูกค้าจะชำระตอนรับของ' : methodLabel[p.method] || p.method}
+                      {p.card_type ? ` · ${cardTypeLabel(p.card_type)}` : ''}
                     </span>
                     {p.cancelled_at ? <Badge kind="danger">ยกเลิกแล้ว</Badge> : null}
                   </div>

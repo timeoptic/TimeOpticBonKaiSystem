@@ -2837,6 +2837,57 @@ table.doc td.lbl{background:var(--surface-alt);font-weight:700;text-align:left;w
 
 .pay-actions{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
 
+/* การ์ด "รับเงินเข้ามาใหม่" แบบใหม่ (ร้านส่งแบบมา 4 ธ.ค. 2026) — หัวการ์ดมีไอคอน+คำอธิบาย ·
+   จำนวนเงิน | ประเภทการรับเงิน คั่นเส้นตั้ง · วิธีชำระเป็นปุ่มใหญ่เต็มแถว · ประเภทบัตรเป็นแถบเขียวอ่อน
+   กล่องแก้ไขรายการยังใช้ .pay-form เดิม ไม่โดนชุดนี้ */
+.pay-new{container-type:inline-size}
+.pay-new > .card-body{padding-top:0}
+.pay-new-head{display:flex;align-items:center;gap:14px;padding:18px 0 16px;margin-bottom:16px;border-bottom:1px solid var(--line-soft)}
+.pay-new-head h2{margin:0;font-size:var(--t-md);font-weight:700;letter-spacing:-.2px}
+.pay-new-head p{margin:2px 0 0;font-size:12.5px;color:var(--ink-soft)}
+.pay-new-icon{display:flex;align-items:center;justify-content:center;width:44px;height:44px;flex:0 0 44px;
+  border-radius:12px;background:var(--accent-soft);color:var(--accent)}
+.pay-new-icon .ico{width:24px;height:24px}
+.pay-new label{display:block;font-size:12.5px;color:var(--ink-soft);font-weight:600;margin-bottom:6px}
+.pay-new-top{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:0}
+.pay-new-top > .pay-amount{padding-right:22px}
+.pay-new-kind{padding-left:22px;border-left:1px solid var(--line-soft);min-width:0}
+.pay-new-note{display:flex;align-items:flex-start;gap:6px;margin:10px 0 0;padding-bottom:14px;border-bottom:1px solid var(--line-soft)}
+.pay-new-note > .ico{flex:0 0 auto;margin-top:1px;opacity:.7}
+.pay-new-section{margin-top:14px}
+.pay-new-title{margin:0 0 10px;font-size:14px;font-weight:700;color:var(--ink)}
+.pay-method-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.pay-method{position:relative;display:flex;align-items:center;gap:10px;min-height:52px;padding:10px 16px;
+  border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--card);
+  font:inherit;font-size:14px;font-weight:500;color:var(--ink);text-align:left;cursor:pointer;
+  transition:border-color .12s ease, background .12s ease}
+.pay-method .ico{width:22px;height:22px;flex:0 0 22px;color:var(--ink-soft)}
+.pay-method:hover{border-color:var(--accent);background:var(--accent-soft)}
+.pay-method.active{border:1.5px solid var(--accent);background:var(--accent-soft);color:var(--accent-deep);font-weight:700}
+.pay-method.active .ico{color:var(--accent)}
+.pay-method-tick{display:flex;align-items:center;justify-content:center;width:22px;height:22px;margin-left:auto;
+  border-radius:50%;background:var(--accent);color:#fff}
+.pay-method .pay-method-tick .ico{width:13px;height:13px;flex-basis:13px;color:#fff}
+.pay-method > span:not(.pay-method-tick){white-space:nowrap}
+.pay-method:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card-type-band{display:grid;grid-template-columns:auto minmax(200px,1fr) minmax(0,1.1fr);align-items:center;gap:12px 18px;
+  margin-top:12px;padding:12px 18px;border-radius:var(--radius-sm);background:var(--accent-soft)}
+.card-type-band .card-type-label{display:flex;align-items:center;gap:10px;margin:0;font-size:13.5px;color:var(--ink);font-weight:700;white-space:nowrap}
+.card-type-band .card-type-label .ico{width:22px;height:22px;color:var(--accent)}
+.card-type-band .sel-trigger{background:var(--card)}
+.card-type-hint{display:flex;align-items:flex-start;gap:8px;margin:0;font-size:12px;line-height:1.5;color:var(--ink-soft)}
+.card-type-hint .ico{flex:0 0 auto;width:16px;height:16px;margin-top:1px}
+.pay-new .form-grid{margin-top:16px}
+.pay-new .slip-drop-zone{flex-direction:row;justify-content:center;gap:14px;text-align:left}
+.slip-drop-text{display:flex;flex-direction:column;gap:3px}
+.pay-new-actions{margin-top:16px;padding-top:16px;border-top:1px solid var(--line-soft)}
+@container (max-width:640px){
+  .pay-new-top{grid-template-columns:1fr;gap:14px}
+  .pay-new-top > .pay-amount{padding-right:0}
+  .pay-new-kind{padding-left:0;border-left:0}
+  .card-type-band{grid-template-columns:1fr}
+}
+
 /* วันนัดรับ: ป้าย + ช่องวันที่ + ปุ่มบันทึก อยู่บรรทัดเดียวบนจอกว้าง
    จอแคบให้ช่องวันที่กินเต็มบรรทัดแล้วปุ่มลงมาเรียงใต้ — ปุ่มยังกว้างพอให้นิ้วกดโดน */
 .pickup{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
