@@ -337,6 +337,75 @@ final class TimeOpticRequests
     }
 
     /**
+     * รายชื่อเลนส์ทั้งหมดในคลัง TimeOptic (สินค้าชนิด Lens) — ให้ LensCatalogSync ใช้ · อ่านอย่างเดียว
+     * stock-api ให้หน้าละไม่เกิน 100 แถว · ~4,000 รุ่น = ~40 หน้า หน้าละ ~0.2 วินาที
+     *
+     * @return list<array<string,mixed>>
+     */
+    public static function lensProducts(): array
+    {
+        @set_time_limit(180);
+        return self::session(static function (callable $call): array {
+            $out = [];
+            for ($page = 1; $page <= 200; $page++) {
+                $res  = $call('GET', '/products?type=Lens&per=100&sort=sku&dir=asc&page=' . $page, null);
+                $rows = $res['rows'] ?? [];
+                foreach ($rows as $r) {
+                    if (is_array($r)) {
+                        $out[] = $r;
+                    }
+                }
+                $total = (int) ($res['total'] ?? 0);
+                if (!$rows || count($out) >= $total) {
+                    break;
+                }
+            }
+            return $out;
+        });
+    }
+
+    /**
+     * ยอดคงเหลือเลนส์ทุกรุ่นในคลัง TimeOptic (ระบบหลัก) — ตัวเลือกเลนส์หน้าขายแสดง "เหลือ N ชิ้น"
+     * แบบเดียวกับระบบหลัก (ร้านขอ 5 ธ.ค. 2026) · stock-api GET /products/lens-stock คำขอเดียว
+     *
+     * แคชไว้ในไฟล์ชั่วคราว 60 วินาที — ทุกเครื่องในร้านเปิดหน้าขายพร้อมกันก็ล็อกอินคลังแค่นาทีละครั้ง
+     * คลังติดต่อไม่ได้ → คืนแคชเก่า (stale = true) · ไม่มีแคชเลย → โยน error ให้หน้าเว็บขึ้นว่าดูยอดไม่ได้
+     *
+     * @return array{at:?string,stale:bool,rows:array<string,array{0:int,1:int,2:int}>}
+     */
+    public static function lensStock(int $ttl = 60): array
+    {
+        $c    = self::need();
+        $file = sys_get_temp_dir() . '/tos-lens-stock-' . md5($c['api'] . '|' . $c['user']) . '.json';
+        $old  = is_file($file) ? json_decode((string) @file_get_contents($file), true) : null;
+        if (is_array($old) && isset($old['rows']) && (time() - (int) @filemtime($file)) < $ttl) {
+            return $old + ['stale' => false];
+        }
+        try {
+            $res = self::session(static fn(callable $call) => $call('GET', '/products/lens-stock', null));
+            $rows = [];
+            foreach ($res['rows'] ?? [] as $r) {
+                $sku = strtoupper(trim((string) ($r['sku'] ?? '')));
+                if ($sku !== '') {
+                    /* [คงเหลือ, ล็อตที่มีของ, เคยรับเข้า 1/0] — สั้นเพราะส่งทีเดียว ~4,000 รุ่น */
+                    $rows[$sku] = [(int) ($r['onHand'] ?? 0), (int) ($r['lots'] ?? 0), empty($r['received']) ? 0 : 1];
+                }
+            }
+            $out = ['at' => (string) ($res['at'] ?? date('Y-m-d H:i:s')), 'rows' => $rows];
+            $tmp = $file . '.' . getmypid();
+            if (@file_put_contents($tmp, json_encode($out)) !== false) {
+                @rename($tmp, $file);
+            }
+            return $out + ['stale' => false];
+        } catch (Throwable $e) {
+            if (is_array($old) && isset($old['rows'])) {
+                return $old + ['stale' => true];
+            }
+            throw $e;
+        }
+    }
+
+    /**
      * คำขอตามที่คลังส่งมา (ยังไม่แปลง) — ให้คนเรียกแปลงเองพร้อมข้างตาของใบเบิก (`shape($r, $eyes)`)
      *
      * @return array<int,array<string,mixed>>

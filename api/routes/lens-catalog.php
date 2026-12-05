@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../services/LensRequisition.php';
 require_once __DIR__ . '/../services/LensUsage.php';
+require_once __DIR__ . '/../services/TimeOpticRequests.php';
+require_once __DIR__ . '/../services/LensCatalogSync.php';
 
 /**
  * Bewell: รายการเลนส์ (Lens Catalog) และรายการใช้เลนส์ (Lens Usage)
@@ -103,6 +105,20 @@ GET('/api/lens-catalog', function (array $req) {
     return array_map(static fn(array $r) => lensCatalogRow($r, $see), $rows);
 });
 
+/**
+ * ยอดคงเหลือเลนส์ในคลัง TimeOptic (ระบบหลัก) ตามรหัส — ตัวเลือกเลนส์หน้าขายแสดง "เหลือ N ชิ้น"
+ * แบบระบบหลัก (ร้านขอ 5 ธ.ค. 2026) · rows: { "LNS-0019": [คงเหลือ, ล็อตที่มีของ, เคยรับเข้า 1/0] }
+ * แคช 60 วินาทีฝั่งเซิร์ฟเวอร์ (ดู TimeOpticRequests::lensStock)
+ */
+GET('/api/lens-catalog/stock', function () {
+    if (!TimeOpticRequests::enabled()) {
+        return ['at' => null, 'stale' => false, 'rows' => new stdClass()];
+    }
+    $out = TimeOpticRequests::lensStock();
+    $out['rows'] = $out['rows'] ?: new stdClass();
+    return $out;
+});
+
 POST('/api/lens-catalog', function (array $req) {
     $emp = lensCatalogAdmin();
     $v   = lensCatalogClean($req['body']);
@@ -154,6 +170,16 @@ POST('/api/lens-catalog/:id/active', function (array $req) {
         $id
     );
     return lensCatalogRow(Db::get('SELECT * FROM lens_catalog WHERE id = ?', $id), lensSeeCost());
+});
+
+/**
+ * ดึงรายชื่อเลนส์จากคลัง TimeOptic (ระบบหลัก) — เพิ่มรุ่นที่ยังไม่มี แก้ชื่อ/สเปกให้ตรง
+ * ไม่แตะราคา ต้นทุน สถานะ และลำดับ (ดู api/services/LensCatalogSync.php)
+ * body.dry = true → แค่นับว่าจะเพิ่ม/แก้กี่รายการ ไม่เขียนฐาน
+ */
+POST('/api/lens-catalog/sync', function (array $req) {
+    $emp = lensCatalogAdmin();
+    return LensCatalogSync::run($emp, empty($req['body']['dry']));
 });
 
 /* ---- การใช้เลนส์ (หน้าสต็อก > ความเคลื่อนไหว) ---------------------------- */

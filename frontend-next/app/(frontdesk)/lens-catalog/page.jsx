@@ -102,6 +102,34 @@ function LensCatalogInner() {
     } catch (ex) { err(ex); }
   };
 
+  /* ดึงรายชื่อเลนส์จากคลัง TimeOptic — นับก่อน (dry) ให้คนกดเห็นว่าจะเพิ่ม/แก้กี่รายการ แล้วค่อยเขียนจริง
+     ไม่แตะราคา ต้นทุน สถานะ และลำดับ (api/services/LensCatalogSync.php) */
+  const [syncing, setSyncing] = useState(false);
+  const syncFromTimeOptic = async () => {
+    setSyncing(true);
+    try {
+      const dry = await api.post('/api/lens-catalog/sync', { dry: true });
+      if (!dry.added && !dry.updated) {
+        ok(`รายชื่อเลนส์ตรงกับระบบหลักแล้ว (${dry.fetched.toLocaleString()} รายการ)`);
+        return;
+      }
+      if (!await confirm(
+        'ดึงรายชื่อเลนส์จากระบบหลัก',
+        `ระบบหลักมี ${dry.fetched.toLocaleString()} รายการ — จะเพิ่มใหม่ ${dry.added.toLocaleString()} รายการ`
+          + ` และแก้ชื่อ/สเปก ${dry.updated.toLocaleString()} รายการให้ตรงระบบหลัก`
+          + ' · ราคาขาย ต้นทุน และสถานะเปิด/ปิดไม่เปลี่ยน · เลนส์ใหม่ราคาขาย 0 ตั้งราคาเองภายหลัง',
+        { confirmText: 'ดึงรายชื่อ' },
+      )) return;
+      const res = await api.post('/api/lens-catalog/sync', {});
+      ok(`ดึงแล้ว — เพิ่ม ${res.added.toLocaleString()} · แก้ ${res.updated.toLocaleString()} รายการ`);
+      reload();
+    } catch (ex) {
+      err(ex);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   if (loading) return <Loading />;
 
   const e = editing || {};
@@ -143,9 +171,14 @@ function LensCatalogInner() {
         title="เลนส์ที่ขายได้"
         badge={<Badge kind="gray">{`${shown.length} รายการ`}</Badge>}
         right={(
-          <button type="button" className="btn btn-sm" onClick={() => setEditing({})}>
-            <Icon name="plus" /> เพิ่มเลนส์
-          </button>
+          <>
+            <button type="button" className="btn btn-sm btn-light" onClick={syncFromTimeOptic} disabled={syncing}>
+              <Icon name="refresh" /> {syncing ? 'กำลังดึง…' : 'ดึงรายชื่อจากระบบหลัก'}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setEditing({})}>
+              <Icon name="plus" /> เพิ่มเลนส์
+            </button>
+          </>
         )}
         tight
       >
