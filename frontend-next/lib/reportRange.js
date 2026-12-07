@@ -37,6 +37,16 @@ export const CHANNELS = [
 ];
 
 /**
+ * การชำระ — ใช้แทนช่องช่องทางในหน้างานตัดแว่น (หน้านั้นเป็น Main Process ทั้งหน้า)
+ * · จ่ายครบ = ไม่มียอดค้างชำระ · คีย์ชุดเดียวกับเส้น /api/reports/main-process
+ */
+export const PAIDS = [
+  ['all', 'ทั้งหมด'],
+  ['full', 'จ่ายครบ'],
+  ['due', 'ค้างชำระ'],
+];
+
+/**
  * สถานะงาน — "จบแล้ว" คืองานตัดแว่นที่กดปิดการขายแล้ว หรือใบขายหน้าร้านที่ลูกค้า
  * รับของไปแล้ว · สองฝั่งเก็บคนละคอลัมน์ แต่ตอบคำถามเดียวกันว่างานนี้จบหรือยัง
  *
@@ -131,6 +141,7 @@ export function readFilter(searchParams, now = new Date()) {
   const status = get('status');
   const group = get('group');
   const by = get('by');
+  const paid = get('paid');
   return {
     from,
     to,
@@ -138,6 +149,7 @@ export function readFilter(searchParams, now = new Date()) {
     status: STATUSES.some(([s]) => s === status) ? status : 'all',
     group: GROUPS.some(([g]) => g === group) ? group : 'all',
     by: BYS.some(([b]) => b === by) ? by : 'close',
+    paid: PAIDS.some(([p]) => p === paid) ? paid : 'all',
   };
 }
 
@@ -147,12 +159,13 @@ export function readFilter(searchParams, now = new Date()) {
  * ค่า 'all' ไม่ถูกเขียนลง URL — URL ที่สั้นที่สุดที่ยังให้ผลเดิมคือ URL ที่คนส่ง
  * ต่อกันแล้วอ่านออก และฝั่ง API ก็ตกกลับเป็น 'all' อยู่แล้วเมื่อไม่มีค่าส่งมา
  */
-export function filterQuery({ from, to, channel, status, group, by }) {
+export function filterQuery({ from, to, channel, status, group, by, paid }) {
   const p = new URLSearchParams({ from, to });
   if (channel && channel !== 'all') p.set('channel', channel);
   if (status && status !== 'all') p.set('status', status);
   if (group && group !== 'all') p.set('group', group);
   if (by && by !== 'close') p.set('by', by);
+  if (paid && paid !== 'all') p.set('paid', paid);
   return p.toString();
 }
 

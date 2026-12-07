@@ -77,7 +77,7 @@ test('periodOf จับคู่ช่วงกลับเป็นปุ่�
 test('readFilter ไม่มีอะไรใน URL = เดือนนี้ ทุกช่องทาง ทุกสถานะ ทุกประเภทลูกค้า', () => {
   const f = readFilter(new URLSearchParams(''), WED);
   assert.deepEqual(f, {
-    from: '2026-09-01', to: '2026-09-02', channel: 'all', status: 'all', group: 'all', by: 'close',
+    from: '2026-09-01', to: '2026-09-02', channel: 'all', status: 'all', group: 'all', by: 'close', paid: 'all',
   });
 });
 
@@ -132,7 +132,7 @@ test('filterQuery ไม่ใส่ค่า all ลง URL ทั้ง channe
 test('ตัวกรองเดินทางไป-กลับ URL ได้ครบทุกช่อง', () => {
   /* แท็บทุกอันส่งตัวกรองต่อกันด้วย filterQuery แล้วอ่านกลับด้วย readFilter —
      ช่องที่หล่นหายระหว่างทางแปลว่ากดสลับแท็บแล้วตัวกรองรีเซ็ตเอง */
-  const f = { from: '2026-01-01', to: '2026-12-31', channel: 'main', status: 'closed', group: 'sightfirst', by: 'open' };
+  const f = { from: '2026-01-01', to: '2026-12-31', channel: 'main', status: 'closed', group: 'sightfirst', by: 'open', paid: 'full' };
   assert.deepEqual(readFilter(new URLSearchParams(filterQuery(f)), WED), f);
 });
 
@@ -179,4 +179,12 @@ test('filterQuery ใส่ by ลง URL เฉพาะเมื่อไม�
 
 test('BYS มีสองตัวเลือก วันปิดบิลมาก่อน', () => {
   assert.deepEqual(BYS.map(([k]) => k), ['close', 'open']);
+});
+
+test('ช่องการชำระ: ค่าที่ไม่รู้จักตกเป็น all และ all ไม่ลง URL', () => {
+  assert.equal(readFilter(new URLSearchParams('paid=xx'), WED).paid, 'all');
+  assert.equal(readFilter(new URLSearchParams('paid=due'), WED).paid, 'due');
+  const base = { from: '2026-09-01', to: '2026-09-02' };
+  assert.equal(filterQuery({ ...base, paid: 'all' }), 'from=2026-09-01&to=2026-09-02');
+  assert.equal(filterQuery({ ...base, paid: 'full' }), 'from=2026-09-01&to=2026-09-02&paid=full');
 });

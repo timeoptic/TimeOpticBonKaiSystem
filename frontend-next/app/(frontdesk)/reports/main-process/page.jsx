@@ -109,12 +109,12 @@ export default function MainProcessReport() {
 
   return (
     <>
-      <ReportFilter actions={<ExportButtons onExcel={csv} disabled={!rows.length} />} />
+      <ReportFilter paidFilter actions={<ExportButtons onExcel={csv} disabled={!rows.length} />} />
 
       <ReportState loading={loading} error={error} data={data}>
         <PendingNote pending={data?.pending} />
         {data && !data.kpi.bills
-          ? <NoData bounds={data.bounds} channel={filter.channel} what="เคส" />
+          ? <NoData bounds={data.bounds} channel="all" what="เคส" />
           : null}
         {data && data.kpi.bills ? (
           <>

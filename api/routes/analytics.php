@@ -142,12 +142,19 @@ GET('/api/reports/overview', function (array $req) {
  */
 GET('/api/reports/main-process', function (array $req) {
     $r = SalesReport::range($req['query']);
-    if (!SalesReport::wantsMain($r['channel'])) {
-        return reportMeta($r) + ['kpi' => SalesReport::totals([]), 'bills' => [],
-            'by_lens' => [], 'by_employee' => [], 'daily' => [], 'profit' => null, 'pending' => null];
-    }
+    /* หน้านี้คือ Main Process ทั้งหน้า — ไม่มีช่องเลือกช่องทางแล้ว · channel=pos ที่ติด
+       URL มาจากแท็บอื่นต้องไม่ทำให้หน้านี้ว่าง */
+    $r['channel'] = 'main';
+    /* การชำระ: full = จ่ายครบ (ไม่มียอดค้าง) · due = ยังค้างชำระ · อื่น ๆ = ทั้งหมด */
+    $paid = in_array($req['query']['paid'] ?? '', ['full', 'due'], true) ? $req['query']['paid'] : 'all';
 
     $bills  = SalesReport::mainBills($r['from'], $r['to'], $r['status'], $r['group'], $r['by']);
+    if ($paid !== 'all') {
+        $bills = array_values(array_filter(
+            $bills,
+            fn($b) => ((float) $b['balance'] <= 0.001) === ($paid === 'full')
+        ));
+    }
     $labels = SalesReport::lensTypeLabels();
 
     $profit    = 0.0;
@@ -185,7 +192,7 @@ GET('/api/reports/main-process', function (array $req) {
         ];
     }
 
-    return reportMeta($r) + [
+    return reportMeta($r) + ['paid' => $paid] + [
         'kpi'    => SalesReport::totals($bills) + [
             'profit'   => $costed ? round2($profit) : null,
             'costed'   => $costed,

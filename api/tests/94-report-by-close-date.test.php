@@ -103,6 +103,26 @@ test('เส้น main-process by=open: แบบเดิม และไม�
     });
 });
 
+test('เส้น main-process paid=full/due: จ่ายครบ = ไม่มียอดค้าง · channel=pos ไม่ทำให้หน้าว่าง', function () {
+    rollback(function (Tx $q) {
+        $f = byCloseFixtures($q);
+        /* บิล ก.ย. ที่ยังไม่ส่งมอบ (700) จ่ายครบแล้ว · บิลที่ปิด (1999) ยังไม่จ่ายสักบาท */
+        $q->run("INSERT INTO payments (order_id, kind, method, amount) VALUES (?, 'full', 'Cash', 700)", $f['open']);
+        $get = static fn(array $extra) => Router::dispatch('GET', '/api/reports/main-process',
+            ['from' => '2031-08-01', 'to' => '2031-09-30', 'by' => 'open'] + $extra, []);
+        $ids = static fn(array $res) => array_map(static fn($b) => $b['id'], $res['bills']);
+
+        eq($ids($get([])), [$f['open'], $f['closed']], 'ทั้งหมด');
+        $full = $get(['paid' => 'full']);
+        eq($ids($full), [$f['open']], 'จ่ายครบ');
+        eq($full['paid'], 'full', 'meta.paid');
+        eq($full['kpi']['balance'], 0.0, 'จ่ายครบไม่มียอดค้าง');
+        eq($ids($get(['paid' => 'due'])), [$f['closed']], 'ค้างชำระ');
+        eq($get(['paid' => 'อะไรก็ได้'])['paid'], 'all', 'ค่าที่ไม่รู้จัก');
+        eq(count($get(['channel' => 'pos'])['bills']), 2, 'channel=pos ไม่มีผล');
+    });
+});
+
 test('เส้น overview: ยอดรวมเดือนกันยายนนับบิลที่ปิดในเดือนนั้น', function () {
     rollback(function (Tx $q) {
         byCloseFixtures($q);

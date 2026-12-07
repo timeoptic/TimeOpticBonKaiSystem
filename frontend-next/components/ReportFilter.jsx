@@ -18,7 +18,7 @@ import { Icon } from './Icon.jsx';
 import { api } from '../lib/apiClient.js';
 import { useAsync } from '../lib/hooks.js';
 import {
-  BYS, CHANNELS, GROUPS, PERIODS, STATUSES, filterQuery, periodOf, rangeFor, rangeLabel, readFilter,
+  BYS, CHANNELS, GROUPS, PAIDS, PERIODS, STATUSES, filterQuery, periodOf, rangeFor, rangeLabel, readFilter,
 } from '../lib/reportRange.js';
 import { DateField } from './DateField.jsx';
 import { FilterBar } from './FilterBar.jsx';
@@ -40,7 +40,7 @@ export function useReport(name) {
   const f = useReportFilter();
   const state = useAsync(
     () => api.get(`/api/reports/${name}`, f),
-    [name, f.from, f.to, f.channel, f.status, f.group, f.by],
+    [name, f.from, f.to, f.channel, f.status, f.group, f.by, f.paid],
   );
   return { filter: f, ...state };
 }
@@ -64,6 +64,9 @@ export function useReport(name) {
  */
 export function ReportFilter({
   actions = null, statusNote = '', hideBy = false, channels = CHANNELS, channelLabel = 'ช่องทาง',
+  /* แสดงช่อง "การชำระ" (ทั้งหมด/จ่ายครบ/ค้างชำระ) แทนช่องช่องทาง — หน้างานตัดแว่นเป็น
+     Main Process ทั้งหน้า ช่องเลือกช่องทางจึงไม่มีความหมาย */
+  paidFilter = false,
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -78,7 +81,8 @@ export function ReportFilter({
   /* ตัวเลขบนปุ่ม "ตัวกรอง (N)" ของจอโทรศัพท์ — นับเฉพาะสิ่งที่ถูกเปลี่ยนจาก
      ค่าตั้งต้น (เดือนนี้ · ทุกช่องทาง · ทุกสถานะ) ไม่ใช่จำนวนช่องที่มีอยู่ */
   const activeFilters = (active === 'custom' ? 1 : 0)
-    + (f.channel && f.channel !== 'all' ? 1 : 0)
+    + (!paidFilter && f.channel && f.channel !== 'all' ? 1 : 0)
+    + (paidFilter && f.paid !== 'all' ? 1 : 0)
     + (f.status && f.status !== 'all' ? 1 : 0)
     + (f.group && f.group !== 'all' ? 1 : 0)
     + (f.by && f.by !== 'close' ? 1 : 0);
@@ -146,10 +150,17 @@ export function ReportFilter({
         </label>
       )}
 
-      <label className="rf-date">
-        <span>{channelLabel}</span>
-        <Select value={f.channel} onChange={(e) => go({ channel: e.target.value })} options={channels} />
-      </label>
+      {paidFilter ? (
+        <label className="rf-date" title="จ่ายครบ = ไม่มียอดค้างชำระ">
+          <span>การชำระ</span>
+          <Select value={f.paid} onChange={(e) => go({ paid: e.target.value })} options={PAIDS} />
+        </label>
+      ) : (
+        <label className="rf-date">
+          <span>{channelLabel}</span>
+          <Select value={f.channel} onChange={(e) => go({ channel: e.target.value })} options={channels} />
+        </label>
+      )}
 
       <label className="rf-date" title={statusNote || 'งานที่จบแล้ว = ปิดการขาย / ลูกค้ารับของแล้ว'}>
         <span>สถานะงาน</span>
