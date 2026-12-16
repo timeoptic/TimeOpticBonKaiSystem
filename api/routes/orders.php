@@ -285,9 +285,12 @@ function orderDetail(?int $id): array
     /* Bewell: เลนส์ที่เลือกจากรายการเลนส์ไม่ผูกล็อต left_lens/right_lens จึงว่างเสมอ —
        หาเลนส์ในรายการจาก SKU ของแต่ละข้าง หน้าแก้ออเดอร์จะได้ขึ้นเลนส์ที่เลือกไว้แทนช่องว่าง
        ไม่กรอง active: เลนส์ที่ปิดไปแล้วยังต้องเห็นในออเดอร์ที่ขายไปแล้ว */
-    $cat = fn($code) => $code ? (Db::get('SELECT * FROM lens_catalog WHERE code = ?', (string) $code) ?: null) : null;
-    $o['lens_catalog_r'] = $o['left_lens'] ? null : $cat($o['lens_r_sku'] ?? null);
-    $o['lens_catalog_l'] = $o['right_lens'] ? null : $cat($o['lens_l_sku'] ?? null);
+    /* ข้างที่สั่งตัด RX ไม่ได้มาจากรายการเลนส์ — SKU เป็นสินค้า RX ของสาขาเอง (RX-0007 ฯลฯ)
+       ซึ่งรหัสอาจชนกับเลนส์ในรายการ (Bewell เคส 00019 ขึ้นเป็น Zeiss แทน Essilor 30 พ.ย. 2026)
+       จึงไม่หาจากรายการ ให้หน้าเว็บขึ้นการ์ดใบสั่งตัดตามเดิม */
+    $cat = fn($code, $rx) => $code && !int_or($rx) ? (Db::get('SELECT * FROM lens_catalog WHERE code = ?', (string) $code) ?: null) : null;
+    $o['lens_catalog_r'] = $o['left_lens'] ? null : $cat($o['lens_r_sku'] ?? null, $o['lens_r_rx_id'] ?? null);
+    $o['lens_catalog_l'] = $o['right_lens'] ? null : $cat($o['lens_l_sku'] ?? null, $o['lens_l_rx_id'] ?? null);
     /* ใบเบิกที่ส่งรายการเบิกไปแล้ว POST /api/lens-requisitions/sync ปฏิเสธ (lens_req_locked) —
        บอกหน้าแก้ออเดอร์ก่อน จะได้ล็อกช่องเลนส์ไว้ แทนที่จะปล่อยให้เลือกใหม่แล้วชื่อในออเดอร์เปลี่ยน
        แต่ใบเบิกยังเป็นตัวเดิม · ยืนยันขั้นขายแล้วยังเปลี่ยนได้ ไม่ล็อก (ดู /sync) */
