@@ -75,3 +75,11 @@ test('ชิปตัวกรอง เรียง Coating → SPH → CYL', (
   );
   assert.deepEqual(lensChips({ coating: '', sph: 'x', cyl: '' }), []);
 });
+
+/* ADD (Prescription Validation 16 ธ.ค. 2026) — ช่องที่สี่ อ่านแบบเดียวกับ SPH/CYL */
+test('ADD เป็นเงื่อนไขที่สี่ — ส่งไป API และมีชิป', () => {
+  const q = lensQuery({ sph: '+1', add: '2' });
+  assert.deepEqual(q.params, { sph: '1.00', add: '2.00' });
+  assert.deepEqual(lensChips({ add: '+2.00' }), [{ key: 'add', label: 'ADD: +2.00' }]);
+  assert.deepEqual(lensQuery({ add: 'x' }).invalid, ['add']);
+});

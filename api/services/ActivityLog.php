@@ -47,7 +47,7 @@ final class ActivityLog
     private const SKIP_PREFIX = ['/api/logs'];
 
     /** POST ที่เป็นการ "ถาม" ไม่ใช่การ "เขียน" — ไม่มีอะไรเปลี่ยนให้บันทึก */
-    private const READ_ONLY_POSTS = ['/api/customers/duplicates'];
+    private const READ_ONLY_POSTS = ['/api/customers/duplicates', '/api/orders/rx-check'];
 
     /** อายุของแต่ละชนิด (วัน) — ดูเหตุผลของตัวเลขในหัวไฟล์ */
     private const KEEP_DAYS = [

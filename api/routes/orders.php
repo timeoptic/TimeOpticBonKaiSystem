@@ -305,6 +305,8 @@ function orderDetail(?int $id): array
     /* รุ่นของเลนส์สั่งตัด RX — custom_orders ไม่มีคอลัมน์รุ่น เลนส์สต็อกได้รุ่นจากล็อตข้างบน
        RX ไม่มีล็อตจึงอ่านจากสินค้าในคลังตาม SKU · ใบสั่งซื้อพิมพ์ "Zeiss · Digital lenses …" */
     $o['lens_model'] = (string) (rxLensProduct($o)['attrs']['model'] ?? '') ?: null;
+    /* Prescription Validation ที่ใช้อยู่ของแต่ละข้าง (r / l) — หน้าขายใช้รู้ว่ายืนยันอะไรไปแล้ว */
+    $o['rx_validations'] = RxMatch::activeFor((int) $o['id']);
 
     /* เลนส์สั่งตัดแต่ละข้างมาถึงร้านเมื่อไร — คลังติ๊กบนหน้าใบสั่งตัด (ร้านขอไว้ 14 ก.ย. 2026)
        การ์ดเลนส์ในหน้าเคสขึ้น "เลนส์เข้าแล้ว" หรือ "รอเลนส์" จากช่องนี้ · null = ยังไม่มา
@@ -394,6 +396,33 @@ GET('/api/orders', function (array $req) {
 
 GET('/api/orders/:id', fn(array $r) => orderDetail(int_or($r['params']['id'])));
 
+/**
+ * Prescription Validation — หน้าขายถามตอนเปิดฟอร์มและทุกครั้งที่เลือกเลนส์/สั่งตัด RX
+ *
+ * body: { case_id, r: {kind:'stock'|'rx', ref} | null, l: ... }
+ * คืนค่า Final ของเคส (ค่าอ้างอิง + ค่าตั้งต้นของช่องค้นหา/ใบสั่งตัด) และผลเทียบรายข้าง
+ * อ่านอย่างเดียว ไม่บันทึกอะไร — ด่านจริงอยู่ที่ POST/PUT /api/orders
+ */
+POST('/api/orders/rx-check', function (array $req) {
+    $b = $req['body'];
+    $slot = function (mixed $s): ?array {
+        if (!is_array($s)) {
+            return null;
+        }
+        $kind = in_array($s['kind'] ?? '', ['rx', 'catalog'], true) ? $s['kind'] : 'stock';
+        $ref  = int_or($s['ref'] ?? null);
+        return $ref ? ['kind' => $kind, 'ref' => $ref] : null;
+    };
+    /* ใบสั่งตัดที่ถูกแทนด้วยใบใหม่ (เจียร์เสีย) ตามไปใบล่าสุดแบบเดียวกับตอนบันทึก */
+    $slots = ['r' => $slot($b['r'] ?? null), 'l' => $slot($b['l'] ?? null)];
+    foreach (['r', 'l'] as $side) {
+        if (($slots[$side]['kind'] ?? '') === 'rx') {
+            $slots[$side]['ref'] = (int) rxFollow(["lens_{$side}_rx_id" => $slots[$side]['ref']])["lens_{$side}_rx_id"];
+        }
+    }
+    return RxMatch::check(int_or($b['case_id'] ?? null), $slots) ?? ['case_id' => null, 'final' => null, 'sides' => ['r' => null, 'l' => null]];
+});
+
 POST('/api/orders', function (array $req) {
     $body = $req['body'];
     /* พนักงานขายต้องอยู่ในรายชื่อของขั้นขาย (ค่าคอม — ProcessStaff) */
@@ -405,10 +434,15 @@ POST('/api/orders', function (array $req) {
     if (!Db::get('SELECT id FROM customers WHERE id = ?', $cid)) {
         bad('ไม่พบลูกค้ารายนี้');
     }
+    /* Prescription Validation — ตรวจเลนส์ R/L เทียบ Final ของเคสก่อนเปิดออเดอร์ ไม่ตรงและยัง
+       ไม่มีผู้อนุมัติ = 409 rx_unconfirmed (ไม่มีอะไรถูกบันทึก) · ดู services/RxMatch.php */
+    $rxCheck    = RxMatch::check(int_or($body['case_id'] ?? null), RxMatch::slotsOf(rxFollow($body)));
+    $rxAccepted = RxMatch::gate($rxCheck, $body['rx_confirm'] ?? null, null, []);
+
     $code = str_or($body['invoice_code'] ?? null)
         ?: nextCode('INV', 'custom_orders', 'invoice_code');
 
-    $id = Db::tx(function (Tx $q) use ($body, $code, $cid) {
+    $id = Db::tx(function (Tx $q) use ($body, $code, $cid, $rxCheck, $rxAccepted) {
         /* กันกดปุ่ม "เปิดออเดอร์" ซ้ำ — ปุ่มไม่ล็อกระหว่างรอ กดสองทีได้ออเดอร์สองใบ
            ใบแรกไม่มีเงินไม่มีสต็อก แต่รายงานนับยอดขายและยอดค้างซ้ำ (เจอ 12 เคสบนร้าน
            เช่น CASE-2026-00140, 00159 เมื่อ 28 ก.ย. 2026) · ล็อกแถวลูกค้าให้คำขอที่ยิง
@@ -455,6 +489,7 @@ POST('/api/orders', function (array $req) {
                 'มัดจำตอนเปิดออเดอร์'
             );
         }
+        RxMatch::record($q, (int) $oid, $rxCheck, $rxAccepted, int_or($body['employee_id'] ?? null));
         logEvent($q, int_or($body['case_id'] ?? null), [
             'action'      => 'order_created',
             'entity'      => 'custom_order',
@@ -497,8 +532,22 @@ PUT('/api/orders/:id', function (array $req) {
        "ตอนนี้" ให้ช่องที่ว่าง กดบันทึกแก้ไขแล้ววันเปิดบิลเลยกลายเป็นวันที่กด (ร้านเจอ 2 ต.ค. 2026)
        · แก้วันเปิดบิลจริงเดินทาง PUT /api/orders/:id/order-date */
     $body['order_date'] = $cur['order_date'];
+    /* Prescription Validation — ข้างที่เปลี่ยนเลนส์ หรือ Final ถูกแก้หลังยืนยัน ต้องยืนยันใหม่
+       ข้างที่ไม่ได้แตะของออเดอร์ก่อนมีระบบนี้ไม่ย้อนบังคับ (RxMatch::gate) */
+    $saved = Db::get(
+        'SELECT lens_product_id, right_lens_product_id, lens_r_rx_id, lens_l_rx_id, lens_r_sku, lens_l_sku FROM custom_orders WHERE id = ?',
+        $id
+    );
+    $rxCheck    = RxMatch::check(int_or($body['case_id'] ?? null), RxMatch::slotsOf(rxFollow($body)));
+    $rxAccepted = RxMatch::gate(
+        $rxCheck, $body['rx_confirm'] ?? null, RxMatch::slotsOf($saved ?: []), RxMatch::activeFor($id)
+    );
+
     $set = implode(',', array_map(fn($c) => "$c=?", ORDER_COLS));
-    Db::run("UPDATE custom_orders SET $set WHERE id=?", ...[...orderVals($body), $id]);
+    Db::tx(function (Tx $q) use ($set, $body, $id, $rxCheck, $rxAccepted) {
+        $q->run("UPDATE custom_orders SET $set WHERE id=?", ...[...orderVals($body), $id]);
+        RxMatch::record($q, $id, $rxCheck, $rxAccepted, int_or($body['employee_id'] ?? null));
+    });
     syncSoldStock($id, int_or($body['employee_id'] ?? null));
     /* Bewell: ใบสั่งตัด RX ถูกยกเลิก/เปลี่ยน = ถอนคำขอเดิม · ขายแล้ว = ส่งใบสั่งใหม่ */
     TimeOpticRx::afterOrderSave($id, LensRequisition::actorEmployee());

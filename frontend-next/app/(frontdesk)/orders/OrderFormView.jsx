@@ -34,6 +34,7 @@ import { EyewearHistory } from '../../../components/EyewearHistory.jsx';
 import { ListSelect } from '../../../components/Selects.jsx';
 import { StepEmployeeSelect } from '../../../components/StepEmployeeSelect.jsx';
 import { StockEmbedModal } from '../../../components/StockEmbedModal.jsx';
+import { RxConfirmModal, RxFinalRef, RxStatus } from '../../../components/RxValidation.jsx';
 import { RX_KIND_LABEL } from '../../../lib/constants.js';
 import {
   custName, cylPower, fmtDateTime, money, rxNum, sphPower,
@@ -64,6 +65,26 @@ const InfoGlyph = () => (
 );
 
 const n = (v) => Number(v || 0);
+
+/**
+ * Prescription Validation — ช่องเลนส์ R/L ในรูปที่ /api/orders/rx-check รับ
+ * R = lens_product_id (lensOd) / lens_r_rx_id · L = right_lens_product_id (lensOs) / lens_l_rx_id
+ * (ชื่อคอลัมน์ od/os สลับกับป้ายบนจอมาแต่เดิม — ยึดป้าย R/L ที่พนักงานเห็น)
+ */
+const lensSlot = (stockItem, rx) => {
+  if (stockItem?.id != null) return { kind: 'stock', ref: Number(stockItem.id) };
+  /* Bewell: เลนส์จากรายการเลนส์ไม่มีล็อต — อ้างแถว lens_catalog */
+  if (stockItem?.catalog && stockItem.lens_catalog_id) return { kind: 'catalog', ref: Number(stockItem.lens_catalog_id) };
+  if (rx?.id) return { kind: 'rx', ref: Number(rx.id) };
+  return null;
+};
+const savedSlot1 = (lot, cat, rxId) =>
+  lensSlot(lot ? { id: lot } : cat?.id ? { catalog: true, lens_catalog_id: cat.id } : null, rxId ? { id: rxId } : null);
+const savedSlots = (o) => ({
+  r: savedSlot1(o?.lens_product_id, o?.lens_r_rx_id ? null : o?.lens_catalog_r, o?.lens_r_rx_id),
+  l: savedSlot1(o?.right_lens_product_id, o?.lens_l_rx_id ? null : o?.lens_catalog_l, o?.lens_l_rx_id),
+});
+const sameSlot = (a, b) => (!a || !b ? !a && !b : a.kind === b.kind && a.ref === b.ref);
 
 /** บรรทัดรองของการ์ดเลนส์สั่งตัด — รูปเดียวกับบรรทัดรองของเลนส์ที่เลือกจากสต็อก */
 const rxSub = (rx) => ['สั่งตัด RX', rx.sku ? 'SKU ' + rx.sku : null].filter(Boolean).join(' · ');
@@ -258,6 +279,47 @@ export function OrderFormView({
     if (autoSave && editing) formRef.current?.requestSubmit();
   }, [autoSave, editing]);
 
+  /* ── Prescription Validation ──────────────────────────────────────────────
+     rxCheck = ผลล่าสุดจาก /api/orders/rx-check (ค่า Final ของเคส + ผลรายข้าง)
+     rxConfirm[side] = คำยืนยันที่เพิ่งกรอกในหน้านี้ ผูกกับลายนิ้วมือของผลตอนยืนยัน
+     เปลี่ยนเลนส์หรือมีคนแก้ Final แล้วลายนิ้วมือเปลี่ยน คำยืนยันเดิมจึงหมดผลเอง */
+  const [rxCheck, setRxCheck] = useState(null);
+  const [rxChecking, setRxChecking] = useState(false);
+  const [rxConfirm, setRxConfirm] = useState({});
+  /** ข้างที่กำลังเปิดกล่องยืนยันอยู่ ('r' | 'l') */
+  const [rxAsk, setRxAsk] = useState(null);
+  const rxSeq = useRef(0);
+
+  /** ถามผลตรวจใหม่ · askSide = ข้างที่เพิ่งเลือก ถ้าไม่ตรงให้เปิดกล่องยืนยันทันที */
+  const runRxCheck = async (caseIdArg, slots, askSide = null) => {
+    if (!caseIdArg) {
+      setRxCheck(null);
+      return null;
+    }
+    const my = ++rxSeq.current;
+    setRxChecking(true);
+    try {
+      const res = await api.post('/api/orders/rx-check', { case_id: caseIdArg, r: slots.r, l: slots.l });
+      if (my !== rxSeq.current) return null;
+      setRxCheck(res);
+      const got = askSide ? res?.sides?.[askSide] : null;
+      if (got && got.status !== 'match') setRxAsk(askSide);
+      return res;
+    } catch (ex) {
+      if (my === rxSeq.current) err(ex);
+      return null;
+    } finally {
+      if (my === rxSeq.current) setRxChecking(false);
+    }
+  };
+
+  /* เปิดฟอร์ม: อ่านค่า Final ของเคส (ค่าอ้างอิง + ค่าตั้งต้นช่องค้นหา) และตรวจเลนส์ที่บันทึกไว้ */
+  useEffect(() => {
+    if (!data?.caseId) return;
+    runRxCheck(data.caseId, savedSlots(data.o));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
   /* ประวัติแว่นเดิม — ยิงแยกจากตัวออเดอร์เพราะลูกค้าเปลี่ยนได้ทีหลัง เมื่อคนขายเลือก
      จาก Picker ในโหมดออเดอร์ลอย (ไม่มีเคส) ต้องโหลดประวัติของคนใหม่ตามไปด้วย
      exclude_case กันไม่ให้เคสที่กำลังเปิดอยู่โผล่มาเป็น "ของเดิม" ของตัวเอง */
@@ -398,6 +460,60 @@ export function OrderFormView({
     setDropping(null);
     setRxLens((m) => ({ ...m, [side]: null }));
     setAutoSave((n) => n + 1);
+    runRxCheck(caseId, slotsWith({}, { [side]: null }));
+  };
+
+  /* ── Prescription Validation (ต่อ) ─────────────────────────────────────── */
+  /** ช่องเลนส์ตอนนี้ หรือหลังเปลี่ยน (pPatch = ชิ้นสต็อก, rxPatch = ใบสั่งตัด แยกข้าง) */
+  const slotsWith = (pPatch = {}, rxPatch = {}) => {
+    const pk = { ...picked, ...pPatch };
+    const rxSide = (side) => (side in rxPatch ? rxPatch[side] : rxOf(side));
+    return {
+      r: lensSlot(pk.lensOd, pk.lensOd ? null : rxSide('r')),
+      l: lensSlot(pk.lensOs, pk.lensOs ? null : rxSide('l')),
+    };
+  };
+  const savedRx = (editing && o.rx_validations) || {};
+  const savedSlot = editing ? savedSlots(o) : { r: null, l: null };
+
+  /** คำยืนยันที่ยังใช้ได้กับผลนี้ — ที่เพิ่งกรอกในหน้านี้ หรือที่บันทึกไว้กับออเดอร์ */
+  const confirmationFor = (side, check = rxCheck) => {
+    const res = check?.sides?.[side];
+    if (!res || res.status === 'match') return null;
+    const c = rxConfirm[side];
+    if (c && c.fingerprint === res.fingerprint) return c;
+    const row = savedRx[side];
+    if (row && row.fingerprint === res.fingerprint && row.status !== 'match') {
+      return {
+        reason: row.reason, approver_employee_id: row.approver_employee_id, approver_name: row.approver_name, saved: true,
+      };
+    }
+    return null;
+  };
+
+  /** ข้างนี้ยังบันทึกไม่ได้ไหม — กติกาเดียวกับ RxMatch::gate ฝั่ง API */
+  const needsConfirm = (side, check = rxCheck) => {
+    const res = check?.sides?.[side];
+    if (!res || res.status === 'match' || confirmationFor(side, check)) return false;
+    const unchanged = editing && sameSlot(savedSlot[side], res.lens ? { kind: res.lens.kind, ref: Number(res.lens.ref) } : null);
+    /* ออเดอร์ก่อนมีระบบนี้ ที่ไม่ได้แตะเลนส์ข้างนี้ — ไม่ย้อนบังคับ */
+    return !(unchanged && !savedRx[side]);
+  };
+
+  /** "กลับไปเลือกเลนส์" — เอาเลนส์ข้างนี้ออก ให้ช่องค้นหากลับมา */
+  const rxBack = (side) => {
+    setRxAsk(null);
+    const slot = side === 'r' ? 'lensOd' : 'lensOs';
+    if (picked[slot]) {
+      setItems({ ...picked, [slot]: null });
+      runRxCheck(caseId, slotsWith({ [slot]: null }));
+      return;
+    }
+    const rx = rxOf(side);
+    if (!rx) return;
+    /* ใบสั่งตัดที่เพิ่งเปิดในหน้านี้ ยกเลิกในคลังได้เลย · ใบที่บันทึกไว้ก่อนแล้วให้ถามก่อนตามเดิม */
+    if (rxLens[side]) dropRx(side, rx);
+    else setAsking(side);
   };
 
   const chooseCustomer = async (r) => {
@@ -413,6 +529,30 @@ export function OrderFormView({
   const save = async (body) => {
     if (!customerId) return err('กรุณาเลือกลูกค้าก่อน');
     if (dyed && !dyeColor) return err(new Error('กรุณาเลือกสีและระดับความเข้มที่จะย้อม'));
+
+    /* Prescription Validation — ตรวจทั้ง R และ L อีกครั้งด้วยค่าล่าสุด (Final อาจถูกแก้
+       ระหว่างเปิดฟอร์มไว้) · ข้างที่ไม่ตรงและยังไม่ยืนยัน = ไม่ส่ง API เปิดกล่องยืนยันแทน
+       API ตรวจซ้ำอีกชั้นด้วยกติกาเดียวกัน (409 rx_unconfirmed) */
+    if (caseId) {
+      const check = await runRxCheck(caseId, slotsWith());
+      if (!check) return err(new Error('ตรวจค่าสายตากับ Final ไม่สำเร็จ — ลองกดบันทึกอีกครั้ง'));
+      const pending = ['r', 'l'].find((sd) => needsConfirm(sd, check));
+      if (pending) {
+        setRxAsk(pending);
+        return err(new Error(`ค่าสายตา${pending === 'r' ? 'เลนส์ขวา (R)' : 'เลนส์ซ้าย (L)'}ไม่ตรงกับ Final — ต้องยืนยันก่อนบันทึก`));
+      }
+      /* ส่งเฉพาะคำยืนยันที่เพิ่งกรอกและยังตรงกับผลล่าสุด — ที่บันทึกไว้แล้ว API รู้อยู่แล้ว */
+      body.rx_confirm = {};
+      for (const sd of ['r', 'l']) {
+        const c = rxConfirm[sd];
+        const res = check.sides?.[sd];
+        if (c && res && c.fingerprint === res.fingerprint) {
+          body.rx_confirm[sd] = {
+            fingerprint: c.fingerprint, reason: c.reason, approver_employee_id: c.approver_employee_id,
+          };
+        }
+      }
+    }
     /* บังคับตั้งแต่ 11 พ.ย. 2026 (ร้านขอ) — ค่าคอมงานเจียใน HRMS คิดจากประเภทกรอบ */
     if (!String(body.frame_type ?? '').trim()) return err(new Error('กรุณาเลือกประเภทกรอบ'));
     body.customer_id = customerId;
@@ -513,12 +653,18 @@ export function OrderFormView({
           err('บันทึกออเดอร์แล้ว แต่ออกใบเบิกเลนส์ไม่สำเร็จ: ' + (ex?.message || ex));
         }
       }
+      setRxConfirm({});
       ok(editing ? 'บันทึกออเดอร์แล้ว' : 'เปิดออเดอร์ ' + saved.invoice_code + ' เรียบร้อย');
       onSaved?.(saved);
       if (!embedded) {
         router.push(caseId ? '/cases/detail?id=' + caseId : '/orders/detail?id=' + oid);
       }
     } catch (ex) {
+      /* ด่านฝั่ง API จับได้ (เช่น มีคนแก้ Final ระหว่างนี้) — เปิดกล่องยืนยันของข้างนั้น */
+      if (ex.reason === 'rx_unconfirmed' && ex.data?.rx_check) {
+        setRxCheck(ex.data.rx_check);
+        setRxAsk(ex.data.sides?.[0] || null);
+      }
       err(ex);
     }
     return undefined;
@@ -834,6 +980,8 @@ export function OrderFormView({
               const cleared = rxLens[side] === null || (!item && !!items && !!fromCatalog);
               return (
                 <Fieldset key={slot} legend={<><Icon name="eye" /> {legend}</>}>
+                  {/* ค่าสายตา Final ของข้างนี้ — อ้างอิงก่อนค้นหา ช่องค้นหาข้างล่างเติมจากค่านี้ให้ */}
+                  {caseId ? <RxFinalRef check={rxCheck} side={side} loading={rxChecking} /> : null}
                   {/* สั่งตัดแล้วขึ้นการ์ดแบบเดียวกับเลนส์ที่เลือกจากสต็อก — ช่องค้นหากับ
                       ปุ่มสั่งตัดหายไปจนกว่าจะกดล้าง ข้างเดียวจะได้ไม่มีทั้งเลนส์สต็อก
                       และใบสั่งตัดพร้อมกัน */}
@@ -879,19 +1027,32 @@ export function OrderFormView({
                   ) : (
                     <>
                       {/* Bewell (LENS_SOURCE=catalog): รายการเลนส์ ไม่ใช่ของในคลัง — ดู lib/lens/lensSource.js */}
-                      {/* ไม่มีปุ่ม "ล้าง" (ร้านขอ 26 ก.ย. 2026) — เลือกเลนส์แล้วเปลี่ยนเป็นตัวอื่นได้อย่างเดียว */}
+                      {/* ไม่มีปุ่ม "ล้าง" (ร้านขอ 26 ก.ย. 2026) — เลือกเลนส์แล้วเปลี่ยนได้อย่างเดียว */}
                       {LENS_SOURCE === 'catalog' ? (
                         <CatalogLensPicker
+                          key={`${slot}-${rxCheck?.final?.id ?? 'none'}`}
                           picked={item}
                           locked={o.lens_locked || null}
-                          onPick={(r) => setPicked({ [slot]: r })}
+                          lensInitial={rxCheck?.final?.[side]?.search ?? null}
+                          onPick={(r) => {
+                            setPicked({ [slot]: r });
+                            runRxCheck(caseId, slotsWith({ [slot]: r }), side);
+                          }}
                         />
                       ) : (
                         <StockPicker
+                          key={`${slot}-${rxCheck?.final?.id ?? 'none'}`}
                           type="Lens"
                           picked={item}
-                          onPick={(r) => setPicked({ [slot]: r })}
-                          onClear={() => setItems({ ...picked, [slot]: null })}
+                          lensInitial={rxCheck?.final?.[side]?.search ?? null}
+                          onPick={(r) => {
+                            setPicked({ [slot]: r });
+                            runRxCheck(caseId, slotsWith({ [slot]: r }), side);
+                          }}
+                          onClear={() => {
+                            setItems({ ...picked, [slot]: null });
+                            runRxCheck(caseId, slotsWith({ [slot]: null }));
+                          }}
                           selectedId={item?.id ?? null}
                         />
                       )}
@@ -923,6 +1084,14 @@ export function OrderFormView({
                   {/* ราคารายข้างเป็นของรองจากราคาคู่ — เงียบลงทั้งสีและขนาด ไม่ให้
                       แย่งสายตากับแถบสรุปราคาคู่ท้ายการ์ด แต่ยังกรอกทับได้ทุกเมื่อ
                       ป้ายสั้นลงเหลือแค่ข้าง เพราะคำว่า "ราคาขาย" เต็ม ๆ เป็นของแถบคู่ */}
+                  {caseId && slotsWith()[side] ? (
+                    <RxStatus
+                      result={rxCheck?.sides?.[side]}
+                      checking={rxChecking}
+                      confirmation={confirmationFor(side)}
+                      onReview={() => setRxAsk(side)}
+                    />
+                  ) : null}
                   <SellingPrice
                     variant="sell-price-side"
                     label={`${dyed ? 'ราคาผลิตและย้อมสี' : 'ราคาเฉพาะข้างนี้'} (${side.toUpperCase()})`}
@@ -989,15 +1158,19 @@ export function OrderFormView({
           <StockEmbedModal
             what="rx"
             side={rxFor}
+            /* ค่าตั้งต้นของใบสั่งตัด = Final ของเคส (minus-cyl) · แก้ได้ในใบ แล้วระบบตรวจซ้ำ */
+            powers={rxCheck?.final?.[rxFor]?.rx ?? null}
             title={`สั่งตัดเลนส์ ${rxFor === 'r' ? 'ขวา (R)' : 'ซ้าย (L)'}`}
             onClose={() => setRxFor(null)}
             onRx={(order) => {
-              /* ใบ RX แทนเลนส์ที่เลือกไว้ของข้างนี้ — ไม่งั้นข้างเดียวมีทั้งเลนส์และใบสั่งตัด (การ์ด RX ไม่ขึ้น) */
-              const slot = rxFor === 'r' ? 'lensOd' : 'lensOs';
+              const sd = rxFor;
+              /* ใบ RX แทนเลนส์ที่เลือกไว้ของข้างนี้ — ไม่งั้นข้างเดียวมีเลนส์สองชิ้น */
+              const slot = sd === 'r' ? 'lensOd' : 'lensOs';
               if (picked[slot]) setItems({ ...picked, [slot]: null });
-              setRxLens((m) => ({ ...m, [rxFor]: order }));
+              setRxLens((m) => ({ ...m, [sd]: order }));
               setRxFor(null);
               setAutoSave((n) => n + 1);
+              runRxCheck(caseId, slotsWith({ [slot]: null }, { [sd]: order }), sd);
             }}
           />
         ) : null}
@@ -1059,6 +1232,25 @@ export function OrderFormView({
           </FormActions>
         </Card>
       </form>
+
+      {rxAsk && rxCheck?.sides?.[rxAsk] ? (
+        <RxConfirmModal
+          key={`${rxAsk}-${rxCheck.sides[rxAsk].fingerprint}`}
+          side={rxAsk}
+          result={rxCheck.sides[rxAsk]}
+          check={rxCheck}
+          confirmation={confirmationFor(rxAsk)}
+          onBack={() => rxBack(rxAsk)}
+          onConfirm={(v) => {
+            const fp = rxCheck.sides[rxAsk].fingerprint;
+            setRxConfirm((m) => ({ ...m, [rxAsk]: { ...v, fingerprint: fp } }));
+            setRxAsk(null);
+            /* ออเดอร์ที่บันทึกแล้วบันทึกเองหลังเปิดใบ RX (autoSave) — ยืนยันแล้วบันทึกต่อให้เลย ใบ RX ไม่ลอย */
+            if (editing && rxCheck.sides[rxAsk].lens?.kind === 'rx') setAutoSave((n) => n + 1);
+          }}
+          onClose={() => setRxAsk(null)}
+        />
+      ) : null}
     </>
   );
 }

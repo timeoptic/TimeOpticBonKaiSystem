@@ -29,10 +29,20 @@ export default function EmbeddedRxOrder() {
     return s === "r" ? "right" : s === "l" ? "left" : null;
   });
 
+  /* Prescription Validation — ค่าตั้งต้นจาก FINAL PRESCRIPTION ของเคส (`?rx=1&sph=…`)
+     มีแล้วกล่องถามค่าสายตาด้วย (เติมไว้ให้ แก้ได้) · หน้าขายตรวจค่าที่สั่งจริงกับ Final อีกครั้ง */
+  const [powers] = useState<{ sph: string; cyl: string; axis: string; add: string } | null>(() => {
+    if (typeof window === "undefined") return null;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("rx") !== "1") return null;
+    return { sph: q.get("sph") ?? "", cyl: q.get("cyl") ?? "", axis: q.get("axis") ?? "", add: q.get("add") ?? "" };
+  });
+
   return (
     <NewOrderDialog
       lensOnly
       eyeSide={eyeSide}
+      powers={powers}
       mayCost={can.enterCost(actor)}
       onClose={() => sendToParent({ kind: "cancel" })}
       onSaved={(referenceDoc, awaitingCost, order) =>

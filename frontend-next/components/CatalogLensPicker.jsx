@@ -67,7 +67,7 @@ const lensStock = (r) => {
 
 /* locked = ข้อความเหตุผล เมื่อใบเบิกเลนส์ของออเดอร์นี้เบิกไปแล้วหรือยืนยันขั้นขายแล้ว
    (GET /api/orders/:id → lens_locked) · การ์ดขึ้นเหมือนเดิมแต่ไม่มีปุ่มเปลี่ยน/ล้าง */
-export function CatalogLensPicker({ picked = null, onPick, onClear = null, locked = null }) {
+export function CatalogLensPicker({ picked = null, onPick, onClear = null, locked = null, lensInitial = null }) {
   const [open, setOpen] = useState(false);
 
   if (picked?.catalog && (!open || locked)) {
@@ -94,6 +94,7 @@ export function CatalogLensPicker({ picked = null, onPick, onClear = null, locke
     <>
       <LensPicker
         placeholder="ชื่อเลนส์ / ยี่ห้อ / รหัส"
+        initial={lensInitial}
         fetcher={(term, params) => Promise.all([loadCatalog(), loadStock()]).then(([list, map]) => (
           searchCatalog(list, term, params).map((c) => withStock(toStockRow(c), map))
         ))}

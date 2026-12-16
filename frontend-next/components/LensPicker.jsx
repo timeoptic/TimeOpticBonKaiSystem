@@ -1,6 +1,9 @@
 'use client';
 /**
- * เลือกเลนส์จากคลัง — ช่องค้นหาเดิมบวกตัวกรอง Coating / SPH / CYL
+ * เลือกเลนส์จากคลัง — ช่องค้นหาเดิมบวกตัวกรอง Coating / SPH / CYL / ADD
+ *
+ * `initial` ({ sph, cyl, add }) — ค่าตั้งต้นของช่องค่าสายตา หน้าขายเติมจาก FINAL PRESCRIPTION
+ * ของเคส (Prescription Validation) · พนักงานแก้เพื่อค้นหาค่าอื่นได้ ไม่กระทบใบ Final
  *
  * พนักงานถือค่าสายตาที่วัดได้แล้วมาหาเลนส์ในลิ้นชัก ช่องค้นหาอย่างเดียวให้ทุกตัวที่
  * "ใกล้" คำที่พิมพ์ ซึ่งสำหรับเลนส์คือของผิดชิ้น (+0.25/-0.50 ไม่ใช่ +0.25/-0.75)
@@ -20,7 +23,7 @@ import {
 } from '../lib/lensFilter.js';
 import s from './LensPicker.module.css';
 
-const EMPTY = { coating: '', sph: '', cyl: '' };
+const EMPTY = { coating: '', sph: '', cyl: '', add: '' };
 const COATING_OPTIONS = [['', 'ทั้งหมด'], ...LENS_COATINGS.map((c) => [c, c])];
 
 /**
@@ -28,9 +31,9 @@ const COATING_OPTIONS = [['', 'ทั้งหมด'], ...LENS_COATINGS.map((c)
  * label(row) ชื่อเลนส์ · stock(row) -> { text, tone } ช่องคงเหลือ
  * nameOnly — แสดงแค่ชื่อเลนส์ ไม่มีคอลัมน์คงเหลือ / SKU (เลนส์จำลองของ Bewell ซึ่งไม่ใช่ของในคลัง)
  */
-export function LensPicker({ placeholder, fetcher, label, stock, onPick, selectedId = null, nameOnly = false }) {
+export function LensPicker({ placeholder, fetcher, label, stock, onPick, selectedId = null, nameOnly = false, initial = null }) {
   const [term, setTerm] = useState('');
-  const [filters, setFilters] = useState(EMPTY);
+  const [filters, setFilters] = useState(() => ({ ...EMPTY, ...(initial || {}) }));
   const [rows, setRows] = useState([]);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(PAGE_SIZES[0]);
@@ -42,14 +45,14 @@ export function LensPicker({ placeholder, fetcher, label, stock, onPick, selecte
   const lastKey = useRef(null);
 
   /* debounce ทั้งชุดเป็นสตริงเดียว — อ็อบเจกต์ใหม่ทุกรอบวาดจะทำให้ตัวจับเวลาไม่เคยครบ */
-  const key = JSON.stringify([term, filters.coating, filters.sph, filters.cyl]);
+  const key = JSON.stringify([term, filters.coating, filters.sph, filters.cyl, filters.add]);
   const debouncedKey = useDebounced(key, 220);
 
   const load = (k, force = false) => {
     if (!force && k === lastKey.current) return;
     lastKey.current = k;
-    const [t, coating, sph, cyl] = JSON.parse(k);
-    const q = lensQuery({ coating, sph, cyl });
+    const [t, coating, sph, cyl, add] = JSON.parse(k);
+    const q = lensQuery({ coating, sph, cyl, add });
     const my = ++runId.current;
     /* ช่องค่าสายตาพิมพ์ผิด — ไม่ค้นด้วยเงื่อนไขที่เหลือครึ่งเดียว ผลแบบนั้นอ่านเหมือนตรงค่าที่พิมพ์ */
     if (q.invalid.length) {
@@ -129,6 +132,10 @@ export function LensPicker({ placeholder, fetcher, label, stock, onPick, selecte
             <span className={s.slash} aria-hidden="true">/</span>
             {powerInput('cyl', 'CYL')}
           </div>
+        </div>
+        <div className={s.addBox}>
+          <span className={s.label}>ADD</span>
+          {powerInput('add', 'ADD')}
         </div>
         <div className={s.search}>
           <span className={s.label}>ค้นหาเลนส์ / ยี่ห้อ / SKU</span>

@@ -462,7 +462,9 @@ function stockLensFilter(array $q): array
         $args    = [...$args, ...$words];
     }
 
-    foreach (['sph' => 'SPH', 'cyl' => 'CYL'] as $k => $label) {
+    /* ADD (Prescription Validation 16 ธ.ค. 2026) — หาเลนส์หลายระยะในคลังด้วยค่า ADD ของ Final
+       เลนส์ชั้นเดียวไม่มี ADD จึงไม่ผ่านเงื่อนไขนี้ ซึ่งถูกแล้วเมื่อตั้งใจหาเลนส์ที่มี ADD */
+    foreach (['sph' => 'SPH', 'cyl' => 'CYL', 'add' => 'ADD'] as $k => $label) {
         $value = stockPowerValue($q[$k] ?? null, $label);
         if ($value === null) {
             continue;

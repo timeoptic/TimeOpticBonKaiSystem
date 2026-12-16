@@ -69,13 +69,14 @@ const powerMatches = (have, want) => want === '' || have === null || have === un
  * ค้นในรายการเลนส์ — หลายคำแบบ AND ในชื่อ รหัส ยี่ห้อ ชนิด Index
  * Coating / SPH / CYL เทียบตรงค่าแบบตัวกรองของคลัง (รายชื่อเดิมจากเว็บหลักแยกรุ่นตามค่าสายตา)
  */
-export function searchCatalog(list, term = '', { coating = '', sph = '', cyl = '' } = {}) {
+export function searchCatalog(list, term = '', { coating = '', sph = '', cyl = '', add = '' } = {}) {
   const words = String(term).toLowerCase().split(/\s+/).filter(Boolean);
   const wantSph = powerKey(sph);
   const wantCyl = powerKey(cyl);
+  const wantAdd = powerKey(add);
   return (list || [])
     .filter((c) => !coating || sameCoating(c.coating, coating))
-    .filter((c) => powerMatches(c.sph, wantSph) && powerMatches(c.cyl, wantCyl))
+    .filter((c) => powerMatches(c.sph, wantSph) && powerMatches(c.cyl, wantCyl) && powerMatches(c.add_power, wantAdd))
     .filter((c) => {
       const hay = [c.lens_name, c.code, c.brand, c.lens_type, c.lens_index].filter(Boolean).join(' ').toLowerCase();
       return words.every((w) => hay.includes(w));

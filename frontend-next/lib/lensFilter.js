@@ -1,5 +1,5 @@
 /**
- * ตัวกรองเลนส์ในหน้าขาย — Coating / SPH / CYL
+ * ตัวกรองเลนส์ในหน้าขาย — Coating / SPH / CYL / ADD
  *
  * พนักงานถือค่าสายตาที่วัดได้แล้วมาหาเลนส์ในลิ้นชัก เลนส์ที่ต่างกัน 0.25 คือของคนละชิ้น
  * ทุกเงื่อนไขจึงต้องตรงครบ (AND) และเทียบตรงค่า — ตัวเทียบจริงอยู่ฝั่ง API
@@ -41,11 +41,11 @@ export function formatPower(value) {
  * `invalid` = ช่องที่พิมพ์ผิด หน้าจอต้องไม่ค้นด้วยเงื่อนไขที่เหลือครึ่งเดียว
  * `active` = มีเงื่อนไขอย่างน้อยหนึ่งข้อ
  */
-export function lensQuery({ coating = '', sph = '', cyl = '' } = {}) {
+export function lensQuery({ coating = '', sph = '', cyl = '', add = '' } = {}) {
   const params = {};
   const invalid = [];
   if (coating) params.coating = coating;
-  for (const [key, text] of [['sph', sph], ['cyl', cyl]]) {
+  for (const [key, text] of [['sph', sph], ['cyl', cyl], ['add', add]]) {
     const { value, error } = parsePower(text);
     if (error) invalid.push(key);
     else if (value !== null) params[key] = value;
@@ -60,5 +60,6 @@ export function lensChips(filters) {
   if (params.coating) chips.push({ key: 'coating', label: `Coating: ${params.coating}` });
   if (params.sph) chips.push({ key: 'sph', label: `SPH: ${formatPower(params.sph)}` });
   if (params.cyl) chips.push({ key: 'cyl', label: `CYL: ${formatPower(params.cyl)}` });
+  if (params.add) chips.push({ key: 'add', label: `ADD: ${formatPower(params.add)}` });
   return chips;
 }

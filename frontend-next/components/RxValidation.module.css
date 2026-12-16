@@ -1,0 +1,49 @@
+/* Prescription Validation — ค่าอ้างอิง Final · สถานะการตรวจ · กล่องยืนยัน
+   ใช้โทเคนสีเดิมของแอป (globals.css) ไม่มีสีใหม่ */
+
+.ref{
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;
+  margin:0 0 10px;padding:9px 12px;
+  border:1px dashed var(--cyan-edge);border-radius:var(--radius-xs);
+  background:var(--cyan-tint);color:var(--cyan-deep);font-size:13px;
+}
+.refHead{font-weight:700;margin-right:2px}
+.refVal{font-variant-numeric:tabular-nums;white-space:nowrap}
+.refVal b{font-weight:700;color:var(--ink)}
+.refMuted{color:var(--ink-faint)}
+.refMissing{border-color:#FDE68A;background:var(--warn-soft);color:#8A3F07}
+
+.status{
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;
+  margin:8px 0 10px;padding:8px 12px;border-radius:var(--radius-xs);
+  border:1px solid;font-size:13px;font-weight:600;
+}
+.status small{font-weight:500}
+.match{background:var(--green-tint);border-color:var(--green-edge);color:var(--green-deep)}
+.mismatch{background:var(--danger-soft);border-color:#FECDD3;color:#9F0F33}
+.insufficient{background:var(--warn-soft);border-color:#FDE68A;color:#8A3F07}
+.confirmed{background:var(--surface-alt);border-color:var(--line);color:var(--ink-soft)}
+.checking{background:var(--surface-alt);border-color:var(--line);color:var(--ink-faint);font-weight:500}
+.dot{width:9px;height:9px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.statusAction{margin-left:auto}
+
+/* กล่องยืนยัน */
+.side{display:inline-flex;align-items:center;gap:6px;margin:0 0 12px;font-weight:700}
+.table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:0 0 12px}
+.table th,.table td{padding:8px 10px;border-bottom:1px solid var(--line-soft);text-align:center}
+.table th:first-child,.table td:first-child{text-align:left}
+.table thead th{font-size:12px;color:var(--ink-faint);font-weight:600;background:var(--surface-alt)}
+.diff{background:var(--danger-soft);color:#9F0F33;font-weight:700}
+.unknown{background:var(--warn-soft);color:#8A3F07;font-weight:600}
+.notes{margin:0 0 12px;padding-left:18px;color:var(--ink-soft);font-size:12.5px}
+.notes li{margin:2px 0}
+.ask{margin:0 0 10px;font-weight:600}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.fields label{display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margin-bottom:5px}
+.fields textarea{width:100%;min-height:64px}
+.full{grid-column:1 / -1}
+.lead{margin:0 0 12px;color:var(--ink-soft);font-size:13px}
+
+@media (max-width:640px){
+  .fields{grid-template-columns:1fr}
+}

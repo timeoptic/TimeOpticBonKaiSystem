@@ -44,6 +44,8 @@ require __DIR__ . '/../routes/workflow.php';
 /* ออเดอร์ + รายการตัวเลือกกลาง — เทสต์ประเภทกรอบ (36-order-frame-type) ยิง POST/PUT
    /api/orders ตัวจริง แล้วเทียบกับรายการที่ /api/meta ส่งให้หน้าเว็บ */
 require __DIR__ . '/../core/Lookups.php';
+/* Prescription Validation (102-rx-match) — ด่านตรวจค่าสายตาใน POST/PUT /api/orders */
+require __DIR__ . '/../services/RxMatch.php';
 require __DIR__ . '/../routes/orders.php';
 require __DIR__ . '/../services/ActivityLog.php';
 require __DIR__ . '/../services/ProcessStaff.php';

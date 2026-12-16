@@ -30,6 +30,7 @@ require __DIR__ . '/services/Telegram.php';
 require __DIR__ . '/services/StockClient.php';
 require __DIR__ . '/services/CaseStock.php';
 require __DIR__ . '/services/FrameRemote.php';
+require __DIR__ . '/services/RxMatch.php';
 require __DIR__ . '/services/Migrate.php';
 require __DIR__ . '/services/Scheduler.php';
 require __DIR__ . '/services/DeliveryDigest.php';

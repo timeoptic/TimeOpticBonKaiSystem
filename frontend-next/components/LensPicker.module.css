@@ -17,6 +17,8 @@
 .power{width:78px;text-align:center;font-variant-numeric:tabular-nums}
 .power[aria-invalid="true"]{border-color:#E11D48;background:var(--danger-soft)}
 .slash{color:var(--ink-soft);font-weight:600}
+/* ADD — ช่องเดียว (Prescription Validation) · ว่างไว้ได้ เลนส์ชั้นเดียวไม่มี ADD */
+.addBox{flex:0 0 auto;min-width:0}
 
 .search{flex:1 1 240px;min-width:0}
 .searchRow{display:flex;gap:8px}

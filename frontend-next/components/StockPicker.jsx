@@ -56,7 +56,8 @@ const lensStock = (r) => {
   return { text, tone: left > 0 ? 'ok' : 'out' };
 };
 
-export function StockPicker({ type, onPick, selectedId = null, picked = null, onClear = null }) {
+/* lensInitial — ค่าตั้งต้นช่อง SPH/CYL/ADD ของตารางเลนส์ (มาจาก Final ของเคส ดู LensPicker) */
+export function StockPicker({ type, onPick, selectedId = null, picked = null, onClear = null, lensInitial = null }) {
   const { err } = useToast();
   const [open, setOpen] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -120,6 +121,7 @@ export function StockPicker({ type, onPick, selectedId = null, picked = null, on
           stock={lensStock}
           onPick={choose}
           selectedId={selectedId}
+          initial={lensInitial}
         />
       ) : (
         <Picker

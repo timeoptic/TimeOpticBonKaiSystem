@@ -1400,9 +1400,16 @@ export function NewOrderDialog({
   onClose,
   onSaved,
   request = null,
+  powers = null,
 }: {
   /** กรอกเป็นคำขอจากสาขา ไม่ใช่เปิดใบสั่งตรง — ดู `RxRequestMode` */
   request?: RxRequestMode | null;
+  /**
+   * ค่าตั้งต้นจาก FINAL PRESCRIPTION ของเคส (Prescription Validation 16 ธ.ค. 2026)
+   * มีค่า = กล่องแบบเลนส์อย่างเดียวถามค่าสายตาด้วย เติมไว้ให้ แก้ได้ · หน้าขายตรวจค่าที่สั่งจริง
+   * เทียบ Final อีกครั้งหลังเปิดใบ ไม่ตรงต้องมีผู้อนุมัติ
+   */
+  powers?: { sph: string; cyl: string; axis: string; add: string } | null;
   /** Ask for the lens only and open the order from the first stop. */
   lensOnly?: boolean;
   /**
@@ -1442,7 +1449,7 @@ export function NewOrderDialog({
    * name so the same lens ordered twice stays one row in the catalogue and two
    * rows in the order book. Coating and index are not asked here.
    */
-  const init = request?.initial ?? {};
+  const init: RxDraft = powers ?? request?.initial ?? {};
   const [brand, setBrand] = useState(init.brand ?? "");
   const [lensModel, setLensModel] = useState(init.lens_model ?? "");
   const [design, setDesign] = useState(init.lens_design ?? "");
@@ -1662,7 +1669,11 @@ export function NewOrderDialog({
     // boxes, and plano is where the powers start, so on the lens-only sheet
     // they would otherwise file a price and a 0.00 nobody entered.
     const sheet = lensOnly
-      ? { branch: "", eye: eyeSide ?? "", sph: "", cyl: "", axis: "", add: "", cost: "", price: "", note: "" }
+      ? {
+          branch: "", eye: eyeSide ?? "", cost: "", price: "", note: "",
+          // ค่าจาก Final ที่หน้าเคสส่งมา (แก้ได้ในกล่อง) — ไม่มีก็ไม่ส่งค่าสายตาเหมือนเดิม
+          ...(powers ? { sph, cyl, axis, add } : { sph: "", cyl: "", axis: "", add: "" }),
+        }
       : { branch, eye, sph, cyl, axis, add, cost, price, note };
 
     try {
@@ -1827,6 +1838,36 @@ export function NewOrderDialog({
                 : "กรอกอย่างน้อยหนึ่งช่อง — ทุกช่องเว้นว่างได้"}
             </p>
           </fieldset>
+          {lensOnly && powers ? (
+          <fieldset className="pform__set">
+            <legend className="pform__legend">ค่าสายตา (จาก Final Prescription)</legend>
+            <p className="field__help">
+              เติมจาก Final ของเคสให้แล้ว — เปลี่ยนได้ แต่ถ้าไม่ตรงกับ Final หน้าขายจะให้ระบุเหตุผลและผู้อนุมัติ
+            </p>
+            <div className="pform__grid pform__grid--rx">
+              <div className="field">
+                <label className="field__label" htmlFor="rx-sph">SPH</label>
+                <Select id="rx-sph" value={sph} onChange={setSph} disabled={busy}
+                  placeholder="เลือก หรือพิมพ์ค่า" options={withCurrent(SPH_LADDER, sph)} />
+              </div>
+              <div className="field">
+                <label className="field__label" htmlFor="rx-cyl">CYL</label>
+                <Select id="rx-cyl" value={cyl} onChange={setCyl} disabled={busy}
+                  placeholder="เลือก หรือพิมพ์ค่า" options={withCurrent(CYL_LADDER, cyl)} />
+              </div>
+              <div className="field">
+                <label className="field__label" htmlFor="rx-axis">AXIS</label>
+                <Select id="rx-axis" value={axis} onChange={setAxis} disabled={busy}
+                  placeholder="เลือก หรือพิมพ์ค่า" options={withCurrent(AXIS_LADDER, axis)} />
+              </div>
+              <div className="field">
+                <label className="field__label" htmlFor="rx-add">ADD</label>
+                <Select id="rx-add" value={add} onChange={setAdd} disabled={busy}
+                  placeholder="เลือก หรือพิมพ์ค่า" options={withCurrent(ADD_LADDER, add)} />
+              </div>
+            </div>
+          </fieldset>
+          ) : null}
           </>
           ) : null}
 

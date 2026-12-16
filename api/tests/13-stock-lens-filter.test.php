@@ -154,3 +154,20 @@ test('SPH ที่ไม่ใช่ตัวเลขถูกปฏิเส�
         eq($status, 400, 'sph=abc');
     });
 });
+
+/* Prescription Validation (16 ธ.ค. 2026) — ช่อง ADD ในหน้าขาย หาเลนส์หลายระยะด้วยค่า ADD ของ Final */
+test('ADD: เลนส์ที่มี ADD ตรงค่าเท่านั้น — เลนส์ชั้นเดียว (ไม่มี ADD) ไม่ขึ้น', function () {
+    rollback(function (Tx $q) {
+        lensFilterCatalogue($q);
+        $pid = $q->run(
+            'INSERT INTO products (sku, category_id, product_type, name, brand, base_selling_price, attributes)
+             VALUES (?,?,?,?,?,?,?)',
+            'TLF-PG-P100-ADD200', 31, 'Lens', 'G MC Progressive (1.50) +1.00 ADD +2.00', 'G', '3000.00',
+            json_encode(['coating' => 'MC', 'lens_design' => 'Progressive', 'lens_index' => '1.50', 'sph' => '+1.00', 'cyl' => '0.00', 'add' => '+2.00'])
+        )['insertId'];
+        $q->run('INSERT INTO stock_lots (lot_number, product_id, initial_qty, remaining_qty, received_date) VALUES (?,?,?,?,CURDATE())', 'LOT-TLF-PG', $pid, 2, 2);
+        eq(lensFiltered(['add' => '+2.00']), ['TLF-PG-P100-ADD200'], 'ADD +2.00');
+        eq(lensFiltered(['add' => '2']), ['TLF-PG-P100-ADD200'], 'ADD 2 = +2.00');
+        eq(lensFiltered(['add' => '+2.25']), [], 'ADD ต่าง 0.25 ไม่ขึ้น');
+    });
+});

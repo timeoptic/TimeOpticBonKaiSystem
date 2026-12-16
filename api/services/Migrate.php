@@ -488,6 +488,43 @@ final class Migrate
                 UNIQUE KEY uq_lens_catalog_code (code),
                 KEY idx_lens_catalog_active (active, sort_order)
               ) $c",
+
+            /* Prescription Validation (services/RxMatch.php) — แถวละหนึ่งข้างของหนึ่งออเดอร์
+               เก็บค่า Final ณ เวลาขาย ค่าเลนส์ที่เลือกจริง ค่าที่ต่าง เหตุผล ผู้ทำรายการ ผู้อนุมัติ
+               ไม่มีการลบหรือแก้ — เปลี่ยนเลนส์/แก้ Final แล้วยืนยันใหม่ แถวเดิมถูกปิดด้วย superseded_at
+               ไม่ผูก FK กับ custom_orders: ลบออเดอร์แล้วหลักฐานว่าเคยขายด้วยค่าไหนยังต้องอยู่ */
+            'rx_validations' => "CREATE TABLE IF NOT EXISTS rx_validations (
+                id                    int(10) unsigned NOT NULL AUTO_INCREMENT,
+                order_id              int(10) unsigned NOT NULL,
+                invoice_code          varchar(40)  DEFAULT NULL COMMENT 'เลขที่รายการขาย ณ ตอนบันทึก',
+                case_id               int(10) unsigned DEFAULT NULL,
+                case_code             varchar(40)  DEFAULT NULL,
+                side                  char(1)      NOT NULL COMMENT 'r | l',
+                lens_kind             varchar(8)   NOT NULL COMMENT 'stock | rx',
+                lens_ref              int(10) unsigned DEFAULT NULL COMMENT 'stock lot id / rx log id',
+                lens_sku              varchar(80)  DEFAULT NULL,
+                lens_name             varchar(190) DEFAULT NULL,
+                final_prescription_id int(10) unsigned DEFAULT NULL,
+                test_for              varchar(40)  DEFAULT NULL,
+                final_values          text         DEFAULT NULL COMMENT 'JSON ค่า Final ณ เวลาขาย (minus-cyl)',
+                lens_values           text         DEFAULT NULL COMMENT 'JSON ค่าเลนส์ที่เลือกจริง',
+                diffs                 text         DEFAULT NULL COMMENT 'JSON เฉพาะช่องที่ต่าง',
+                notes                 varchar(500) DEFAULT NULL,
+                status                varchar(12)  NOT NULL COMMENT 'match | mismatch | insufficient',
+                fingerprint           char(40)     NOT NULL,
+                reason                varchar(500) DEFAULT NULL,
+                approver_employee_id  int(10) unsigned DEFAULT NULL,
+                approver_name         varchar(120) DEFAULT NULL,
+                actor_user_id         int(10) unsigned DEFAULT NULL COMMENT 'ผู้ทำรายการ (admins.id)',
+                actor_name            varchar(120) DEFAULT NULL,
+                seller_employee_id    int(10) unsigned DEFAULT NULL,
+                created_at            datetime NOT NULL DEFAULT current_timestamp(),
+                superseded_at         datetime DEFAULT NULL,
+                PRIMARY KEY (id),
+                KEY idx_rxv_order (order_id, side, superseded_at),
+                KEY idx_rxv_case (case_id),
+                KEY idx_rxv_status (status, created_at)
+              ) $c",
         ];
     }
 
@@ -770,6 +807,24 @@ final class Migrate
               ) $c",
 
         ];
+    }
+
+    /**
+     * Prescription Validation — บันทึกการตรวจค่าสายตาของเลนส์เทียบ Final ทุกครั้งที่ขาย
+     * (services/RxMatch.php) · แยกเป็นเมธอดเดี่ยวเพราะบนโฮสต์ไม่มีใครเรียก run() ให้
+     * สั่งด้วย `php api/cli/rx-validation-migrate.php` ตอน deploy
+     */
+    public static function rxValidation(): array
+    {
+        $has = Db::get(
+            "SELECT COUNT(*) n FROM information_schema.tables
+              WHERE table_schema = DATABASE() AND table_name = 'rx_validations'"
+        );
+        if ((int) ($has['n'] ?? 0)) {
+            return [];
+        }
+        Db::pdo()->exec(self::tables()['rx_validations']);
+        return ['rx_validations'];
     }
 
     /**

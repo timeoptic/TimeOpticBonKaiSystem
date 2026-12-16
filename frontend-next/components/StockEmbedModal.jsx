@@ -23,15 +23,24 @@ import { useToast } from './Toast.jsx';
 
 const EMBED_MESSAGE = 'timeoptic:embed';
 
-export function StockEmbedModal({ what, type, side, title, onClose, onProduct, onRx }) {
+export function StockEmbedModal({ what, type, side, powers = null, title, onClose, onProduct, onRx }) {
   const { err } = useToast();
   const [ready, setReady] = useState(false);
   const busy = useRef(false);
 
   /* `side` ('r' | 'l') — ข้างที่หน้าเคสกำลังสั่งตัดให้ ส่งต่อให้ใบสั่งบันทึกข้างตาไว้ด้วย
      (ร้านขอไว้ 14 ก.ย. 2026 · เดิมหัวกล่องบอกข้าง แต่ใบสั่งไม่ได้เก็บ) */
+  /* `powers` ({ sph, cyl, axis, add }) — ค่าตั้งต้นของใบสั่งตัดจาก FINAL PRESCRIPTION ของเคส
+     (Prescription Validation) · ใบสั่งถามค่าสายตาเฉพาะเมื่อส่งมา */
+  const rxQuery = new URLSearchParams();
+  if (side) rxQuery.set('side', side);
+  if (powers) {
+    rxQuery.set('rx', '1');
+    for (const k of ['sph', 'cyl', 'axis', 'add']) if (powers[k]) rxQuery.set(k, powers[k]);
+  }
+  const rxQs = rxQuery.toString();
   const src = what === 'rx'
-    ? `/stock/embed/rx/${side ? `?side=${encodeURIComponent(side)}` : ''}`
+    ? `/stock/embed/rx/${rxQs ? `?${rxQs}` : ''}`
     : `/stock/embed/new-product/${type ? `?type=${encodeURIComponent(type)}` : ''}`;
 
   useEffect(() => {
