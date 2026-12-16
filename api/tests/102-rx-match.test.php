@@ -129,6 +129,23 @@ test('ลายนิ้วมือเปลี่ยนเมื่อค่�
     ok($a['fingerprint'] !== $d['fingerprint'], 'เปลี่ยนเลนส์แล้วเปลี่ยน');
 });
 
+test('สาขา: เลนส์ในรายการที่ระบุค่า เทียบแบบเลนส์สต็อก', function () {
+    $lens = ['kind' => 'catalog', 'ref' => 3, 'sph' => '-2.00', 'cyl' => '-0.50', 'add' => null, 'to_final' => false, 'design' => 'Single Vision'];
+    eq(RxMatch::compare(rxmEye('-2.00', '-0.50', '90'), 'Distance', $lens)['status'], 'match', 'ค่าตรง');
+    eq(rxmDiffs(RxMatch::compare(rxmEye('-2.25', '-0.50', '90'), 'Distance', $lens)), ['sph'], 'SPH ต่าง');
+});
+
+test('สาขา: เลนส์ในรายการไม่ระบุค่า (สั่งตัดตาม Final) = match ถ้าชนิดเลนส์ตรง Test For', function () {
+    $sv = ['kind' => 'catalog', 'ref' => 4, 'sph' => null, 'cyl' => null, 'add' => null, 'to_final' => true, 'design' => 'Single Vision'];
+    eq(RxMatch::compare(rxmEye('-3.00', '-1.25', '20'), 'Distance', $sv)['status'], 'match', 'ชั้นเดียว + Distance');
+    $r = RxMatch::compare(rxmEye('+1.00', '', '', '+2.00'), 'Progressive', $sv);
+    eq($r['status'], 'mismatch', 'ชั้นเดียว + Progressive');
+    eq(rxmDiffs($r), ['add'], 'ต่างที่ ADD');
+    $pal = ['kind' => 'catalog', 'ref' => 5, 'sph' => null, 'cyl' => null, 'add' => null, 'to_final' => true, 'design' => 'Progressive'];
+    eq(RxMatch::compare(rxmEye('+1.00', '', '', '+2.00'), 'Progressive', $pal)['status'], 'match', 'Progressive + Progressive');
+    eq(RxMatch::compare(rxmEye(''), 'Distance', $sv)['status'], 'insufficient', 'Final ไม่มี SPH ยังขึ้นตรวจไม่ได้');
+});
+
 group('Prescription Validation — ด่านบันทึกออเดอร์');
 
 /** ลูกค้า + เคส + ใบ Final + เลนส์สต็อกสองรุ่น (ตรง / ไม่ตรง) + ใบสั่งตัด RX หนึ่งใบ */
@@ -330,5 +347,27 @@ test('ออเดอร์ที่ไม่มีเคส (ไม่มี Fi
         unset($body['case_id']);
         $o = Router::dispatch('POST', '/api/orders', [], $body);
         ok((int) $o['id'] > 0, 'บันทึกได้');
+    });
+});
+
+test('สาขา: ออเดอร์เลนส์จากรายการเลนส์ (lens_r_sku ไม่มีล็อต) ถูกตรวจและบันทึกเป็น catalog', function () {
+    rollback(function (Tx $q) {
+        $f = rxmFixtures($q);
+        $tag = bin2hex(random_bytes(3));
+        $cat = fn(string $code, ?string $sph, ?string $cyl) => (int) $q->run(
+            'INSERT INTO lens_catalog (code, lens_name, lens_type, sph, cyl, selling_price) VALUES (?,?,?,?,?,?)',
+            $code, "เลนส์รายการ $code", 'Single Vision', $sph, $cyl, '1000.00'
+        )['insertId'];
+        $free = $cat("TCAT-F-$tag", null, null);
+        $bad  = $cat("TCAT-B-$tag", '-2.00', '0.00');
+        $e = rxmFail(fn() => Router::dispatch('POST', '/api/orders', [], rxmBody($f, ['lens_r_sku' => "TCAT-B-$tag"])));
+        eq([$e['status'], $e['reason']], [409, 'rx_unconfirmed'], 'ค่าในรายการไม่ตรง Final ถูกระงับ');
+        $o = Router::dispatch('POST', '/api/orders', [], rxmBody($f, ['lens_r_sku' => "TCAT-F-$tag", 'lens_l_sku' => "TCAT-F-$tag"]));
+        $rows = $q->all('SELECT side, lens_kind, lens_ref, status FROM rx_validations WHERE order_id = ? ORDER BY side', (int) $o['id']);
+        eq(array_column($rows, 'lens_kind'), ['catalog', 'catalog'], 'ชนิด catalog');
+        eq((int) $rows[0]['lens_ref'], $free, 'อ้างแถว lens_catalog');
+        eq(array_column($rows, 'status'), ['match', 'match'], 'สั่งตัดตาม Final = ตรง');
+        $chk = Router::dispatch('POST', '/api/orders/rx-check', [], ['case_id' => $f['case'], 'r' => ['kind' => 'catalog', 'ref' => $bad]]);
+        eq($chk['sides']['r']['status'], 'mismatch', 'rx-check รับชนิด catalog');
     });
 });
