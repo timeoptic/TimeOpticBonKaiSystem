@@ -50,11 +50,14 @@ function lensReqLoad(int $id): array
 }
 
 /** แบบเดียวกับ lensReqLoad แต่อ่านในทรานแซกชันที่ล็อกแถวไว้ — ใช้ตอนส่งเข้าคลัง TimeOptic */
-/** ตะกร้าที่จะส่งเข้าคลัง ไว้เทียบว่าเลนส์เปลี่ยนจริงไหม · เลนส์ไม่มีรหัสนับเป็นตะกร้าที่ส่งไม่ได้ */
+/**
+ * ตะกร้าที่จะส่งเข้าคลัง ไว้เทียบว่าเลนส์เปลี่ยนจริงไหม · เลนส์ไม่มีรหัสนับเป็นตะกร้าที่ส่งไม่ได้
+ * เทียบแค่ SKU กับจำนวน — สลับข้างอย่างเดียวไม่ต้องยกเลิกคำขอแล้วส่งใหม่
+ */
 function lensReqBasket(array $items): ?array
 {
     try {
-        return TimeOpticRequests::basket($items);
+        return array_map(static fn(array $l): array => ['sku' => $l['sku'], 'quantity' => $l['quantity']], TimeOpticRequests::basket($items));
     } catch (HttpError) {
         return null;
     }

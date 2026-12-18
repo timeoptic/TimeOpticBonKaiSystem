@@ -39,15 +39,18 @@ final class TimeOpticRequests
     }
 
     /**
-     * รายการเลนส์ของใบเบิก → ตะกร้าเบิก {sku, quantity} — SKU เดียวกันสองข้างรวมเป็นจำนวนเดียว
+     * รายการเลนส์ของใบเบิก → ตะกร้าเบิก {sku, quantity, eyes?} — SKU เดียวกันสองข้างรวมเป็นจำนวนเดียว
+     * eyes = ข้างของแต่ละชิ้น เช่น ["R","L"] ให้หน้า "หยิบเลนส์" ของคลังบอกข้างได้ · ส่งเฉพาะเมื่อรู้ข้างครบทุกชิ้น
+     * (คลังรุ่นเก่าไม่อ่านช่องนี้ ตัดสต็อกเหมือนเดิม)
      * เลนส์ที่ไม่มีรหัส (พิมพ์เองนอกรายการเลนส์) ส่งเข้าคลังไม่ได้ → ข้อความบอกว่าตัวไหน
      *
      * @param list<array<string,mixed>> $items
-     * @return list<array{sku:string,quantity:int}>
+     * @return list<array{sku:string,quantity:int,eyes?:list<string>}>
      */
     public static function basket(array $items): array
     {
-        $qty = [];
+        $qty  = [];
+        $eyes = [];
         foreach ($items as $it) {
             $sku = trim((string) ($it['lens_code'] ?? ''));
             if ($sku === '') {
@@ -59,15 +62,27 @@ final class TimeOpticRequests
                 );
             }
             /* หน้าขายเลือกรุ่นเดียวกันสองข้าง = แถวเดียว eye "pair" quantity 1 (หน่วยคู่) — คลังนับเป็นชิ้น จึง ×2 */
-            $pieces    = max(1, (int) ($it['quantity'] ?? 1)) * (($it['eye'] ?? '') === 'pair' ? 2 : 1);
+            $n         = max(1, (int) ($it['quantity'] ?? 1));
+            $eye       = strtoupper((string) ($it['eye'] ?? ''));
+            $pieces    = $n * ($eye === 'PAIR' ? 2 : 1);
             $qty[$sku] = ($qty[$sku] ?? 0) + $pieces;
+            if (!array_key_exists($sku, $eyes) || $eyes[$sku] !== null) {
+                $one = $eye === 'PAIR' ? ['R', 'L'] : (in_array($eye, ['R', 'L'], true) ? [$eye] : null);
+                $eyes[$sku] = $one === null ? null : array_merge($eyes[$sku] ?? [], ...array_fill(0, $n, $one));
+            }
         }
         if (!$qty) {
             throw new HttpError(409, 'ใบเบิกนี้ไม่มีรายการเลนส์', ['reason' => 'lens_req_empty']);
         }
         $out = [];
         foreach ($qty as $sku => $n) {
-            $out[] = ['sku' => (string) $sku, 'quantity' => $n];
+            $line = ['sku' => (string) $sku, 'quantity' => $n];
+            $e    = $eyes[$sku] ?? null;
+            if ($e !== null && count($e) === $n) {
+                usort($e, static fn($a, $b) => strcmp($b, $a)); // R ก่อน L
+                $line['eyes'] = $e;
+            }
+            $out[] = $line;
         }
         return $out;
     }

@@ -97,14 +97,32 @@ test('ตะกร้า: SKU เดียวกันสองข้างร�
 test('ตะกร้า: แถว "pair" (หน้าขายเลือกรุ่นเดียวกันสองข้าง) = 2 ชิ้น — REQ-00155 แพไม้ได้ ×1', function () {
     eq(
         TimeOpticRequests::basket([['lens_code' => 'LNS-2335', 'eye' => 'pair', 'quantity' => 1]]),
-        [['sku' => 'LNS-2335', 'quantity' => 2]],
-        'คู่ = 2 ชิ้น'
+        [['sku' => 'LNS-2335', 'quantity' => 2, 'eyes' => ['R', 'L']]],
+        'คู่ = 2 ชิ้น R และ L'
     );
     eq(
         TimeOpticRequests::basket([['lens_code' => 'LNS-1', 'eye' => 'R', 'quantity' => 1]]),
-        [['sku' => 'LNS-1', 'quantity' => 1]],
+        [['sku' => 'LNS-1', 'quantity' => 1, 'eyes' => ['R']]],
         'ข้างเดียว = 1 ชิ้น'
     );
+});
+
+test('ตะกร้า: ส่งข้าง R/L ของแต่ละชิ้นให้คลัง — ไม่รู้ข้างบางชิ้น = ไม่ส่งข้างของ SKU นั้น', function () {
+    eq(
+        TimeOpticRequests::basket([
+            ['lens_code' => 'LNS-9', 'eye' => 'L', 'quantity' => 1],
+            ['lens_code' => 'LNS-8', 'eye' => 'R', 'quantity' => 1],
+            ['lens_code' => 'LNS-9', 'eye' => 'R', 'quantity' => 1],
+        ]),
+        [['sku' => 'LNS-9', 'quantity' => 2, 'eyes' => ['R', 'L']], ['sku' => 'LNS-8', 'quantity' => 1, 'eyes' => ['R']]],
+        'สอง SKU คนละข้าง · SKU เดียวสองข้าง R ก่อน L'
+    );
+    eq(
+        TimeOpticRequests::basket([['lens_code' => 'LNS-1', 'eye' => 'R'], ['lens_code' => 'LNS-1']]),
+        [['sku' => 'LNS-1', 'quantity' => 2]],
+        'ชิ้นหนึ่งไม่รู้ข้าง'
+    );
+    eq(lensReqBasket([['lens_code' => 'LNS-1', 'eye' => 'R']]), lensReqBasket([['lens_code' => 'LNS-1', 'eye' => 'L']]), 'สลับข้างไม่นับว่าเลนส์เปลี่ยน');
 });
 
 test('กด "ส่งรายการเบิก" = ส่งคำขอเข้าคลังในนามสาขา Bewell แล้วเก็บเลข REQ', function () {
