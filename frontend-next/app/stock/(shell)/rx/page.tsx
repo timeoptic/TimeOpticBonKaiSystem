@@ -11,6 +11,7 @@ import InlineEdit from "@/stockmod/components/InlineEdit";
 import NewProductDialog from "@/stockmod/components/NewProductDialog";
 import { IconTrash } from "@/stockmod/components/Icon";
 import RxEditDialog from "@/stockmod/components/RxEditDialog";
+import RxEyesForm from "@/stockmod/screens/rx/RxEyesForm";
 import RxScrapDialog from "@/stockmod/components/RxScrapDialog";
 import ExportDialog, { branchOf, fetchAll, when } from "@/stockmod/components/ExportDialog";
 import { byFirstDate } from "@/stockmod/lib/byFirstDate";
@@ -578,15 +579,16 @@ export default function RxPage() {
       ) : null}
 
       {creating ? (
-        <NewOrderDialog
+        <RxEyesForm
           mayCost={mayCost}
+          home="TIMEOPTIC @ สาขาบ่อนไก่"
           onClose={() => setCreating(false)}
-          onSaved={(ref, awaitingCost) => {
+          onSaved={(orders) => {
             setCreating(false);
             reload();
             toast.success({
-              text: `เปิดใบสั่ง ${ref} แล้ว`,
-              detail: awaitingCost ? "รอฝ่ายบัญชีลงต้นทุน" : undefined,
+              text: `เปิดใบสั่ง ${orders.map((o) => o.referenceDoc).join(" และ ")} แล้ว`,
+              detail: orders.some((o) => o.awaitingCost) ? "รอฝ่ายบัญชีลงต้นทุน" : undefined,
             });
           }}
         />

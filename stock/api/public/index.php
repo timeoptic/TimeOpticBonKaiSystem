@@ -401,6 +401,13 @@ Http::post('/api/rx', static function (): array {
     return ['order' => Rx::order(Http::body(), $actor['roles'], $actor['id'])];
 });
 
+/** ขวาและซ้ายของลูกค้าคนเดียวในครั้งเดียว — {eyes: [{eye_side, …ช่องเดียวกับ POST /api/rx}]} */
+Http::post('/api/rx/eyes', static function (): array {
+    $actor = Auth::require();
+    Roles::require(Roles::moveStock($actor['roles']), 'เปิดใบสั่งตัด RX');
+    return ['orders' => Rx::orderEyes(Http::body()['eyes'] ?? null, $actor['roles'], $actor['id'])];
+});
+
 /**
  * The number the next order would be given, so the form can show it before the
  * save rather than after. Read only — the number is claimed by POST /api/rx.
@@ -822,6 +829,10 @@ Http::post('/api/users/{id}/revoke', static function (array $p) use ($numericId)
  */
 Http::post('/api/issue-requests', static function (): array {
     return ['request' => IssueRequests::create(Http::body(), Auth::require())];
+});
+
+Http::post('/api/issue-requests/rx-eyes', static function (): array {
+    return ['requests' => IssueRequests::createEyes(Http::body(), Auth::require())];
 });
 
 Http::get('/api/issue-requests/mine', static fn(): array => IssueRequests::mine(Auth::require(), Http::query('q')));

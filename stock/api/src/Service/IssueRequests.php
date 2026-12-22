@@ -68,6 +68,28 @@ final class IssueRequests
     }
 
     /**
+     * คำขอสั่งตัด RX ขวาและซ้ายในครั้งเดียว (ร้านขอ 22 ธ.ค. 2026) — ข้างละคำขอ คนละเลข REQ
+     * ตรวจและตีกลับแยกข้างได้เหมือนเดิม · ไม่ผ่านข้างหนึ่งก็ไม่ส่งทั้งคู่
+     *
+     * @param array<string,mixed> $req {branch_id, eyes}
+     * @param array<string,mixed> $actor
+     * @return list<array<string,mixed>>
+     */
+    public static function createEyes(array $req, array $actor): array
+    {
+        Roles::require(Roles::requestIssue($actor['roles']), 'ส่งคำขอตัดเลนส์');
+        $eyes = Rx::checkEyes($req['eyes'] ?? null);
+
+        return Db::tx(static fn(): array => array_map(
+            static fn(array $eye): array => self::create(
+                ['kind' => 'rx', 'branch_id' => $req['branch_id'] ?? null, 'body' => $eye],
+                $actor,
+            ),
+            $eyes,
+        ));
+    }
+
+    /**
      * คำขอของบัญชีนี้ — ล่าสุดก่อน
      *
      * @param array<string,mixed> $actor

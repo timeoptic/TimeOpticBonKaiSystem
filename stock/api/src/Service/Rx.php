@@ -128,6 +128,63 @@ final class Rx
     }
 
     /**
+     * เปิดใบสั่งตัดของลูกค้าคนเดียว ขวาและซ้ายในครั้งเดียว (ร้านขอ 22 ธ.ค. 2026)
+     *
+     * แต่ละข้างยังเป็นใบของตัวเอง คนละเลข — รับเข้า ยกเลิก เจียร์เสีย และลงต้นทุนแยกข้างได้
+     * เหมือนเดิม · อยู่ในทรานแซกชันเดียว ข้างหนึ่งไม่ผ่านก็ไม่เปิดทั้งคู่
+     *
+     * @return list<array<string,mixed>>
+     */
+    public static function orderEyes(mixed $eyes, array $roles, int $actorId): array
+    {
+        $eyes = self::checkEyes($eyes);
+
+        return Db::tx(static fn(): array => array_map(
+            // เลขใบระบบออกให้เสมอ — เลขที่ส่งมาเลขเดียวใช้กับสองใบไม่ได้
+            static fn(array $eye): array => self::order([...$eye, 'reference_doc' => null], $roles, $actorId),
+            $eyes,
+        ));
+    }
+
+    /**
+     * ฟอร์มสองข้างส่งมาครบไหม — ใช้ทั้งการเปิดใบและคำขอจากสาขา · คืนขวาก่อนซ้าย
+     *
+     * เข้มกว่า `order()` เพราะที่นี่คนกรอกมีใบค่าสายตาอยู่ในมือ: ต้องมี SPH และ CYL ที่ไม่ใช่ศูนย์
+     * ต้องมีองศา (RX-2026-0971 เปิดโดยไม่มีองศา)
+     *
+     * @return list<array<string,mixed>>
+     */
+    public static function checkEyes(mixed $eyes): array
+    {
+        if (!is_array($eyes) || !array_is_list($eyes) || $eyes === [] || count($eyes) > 2) {
+            throw ApiError::badRequest('ต้องสั่งอย่างน้อยหนึ่งข้าง และไม่เกินสองข้าง', 'bad_eyes');
+        }
+
+        $bySide = [];
+        foreach ($eyes as $eye) {
+            $side = is_array($eye) ? ($eye['eye_side'] ?? null) : null;
+            if ($side !== 'right' && $side !== 'left') {
+                throw ApiError::badRequest('ข้างตาต้องเป็น left หรือ right', 'bad_eye_side');
+            }
+            if (isset($bySide[$side])) {
+                throw ApiError::badRequest('ส่งข้างตาเดียวกันมาสองครั้ง', 'bad_eyes');
+            }
+
+            $label = $side === 'right' ? 'R ตาขวา' : 'L ตาซ้าย';
+            $spec = self::spec($eye);
+            if ($spec['sph'] === null) {
+                throw ApiError::badRequest("{$label}: ใส่ SPH ก่อน (ไม่มีค่าให้เลือก 0.00)", 'missing_sph');
+            }
+            if ((float) ($spec['cyl'] ?? 0) !== 0.0 && $spec['axis'] === null) {
+                throw ApiError::badRequest("{$label}: มี CYL ต้องใส่ AX", 'missing_axis');
+            }
+            $bySide[$side] = $eye;
+        }
+
+        return array_values(array_filter([$bySide['right'] ?? null, $bySide['left'] ?? null]));
+    }
+
+    /**
      * Fills in the cost an RX line was opened without.
      *
      * Only a line still waiting can be costed. Rewriting a figure that has

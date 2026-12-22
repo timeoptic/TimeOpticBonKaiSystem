@@ -11,6 +11,7 @@ import { useApi } from "@/stockmod/lib/useApi";
 import { count, dateTime } from "@/stockmod/lib/format";
 import { can } from "@/lib/roles.js";
 import { NewOrderDialog, type RxDraft } from "@/app/stock/(shell)/rx/page";
+import RxEyesForm, { type EyesRequestMode } from "@/stockmod/screens/rx/RxEyesForm";
 
 /**
  * คำขอตัดเลนส์จากสาขา — ร้านขอไว้ 27 ต.ค. 2026
@@ -115,6 +116,13 @@ function BranchDesk() {
     mine.reload();
   }
 
+  const sendEyes: EyesRequestMode["send"] = async (branchId, eyes) => {
+    const { requests } = await api.post<{ requests: Request[] }>("/issue-requests/rx-eyes", { branch_id: branchId, eyes });
+    setOpen(null);
+    toast.success({ text: `ส่งคำขอ ${requests.map((r) => r.code).join(" และ ")} แล้ว`, detail: "รอแอดมินตรวจและยืนยันการตัด" });
+    mine.reload();
+  };
+
   async function cancel(r: Request) {
     try {
       await api.post(`/issue-requests/${r.id}/cancel`);
@@ -188,17 +196,10 @@ function BranchDesk() {
       ) : null}
 
       {open === "rx" ? (
-        <NewOrderDialog
+        <RxEyesForm
           mayCost={false}
           onClose={() => setOpen(null)}
-          onSaved={() => undefined}
-          request={{
-            initial: { branch_id: preset },
-            branches,
-            eyebrow: "คำขอสั่งตัด RX",
-            submitLabel: "ส่งคำขอ",
-            send: ({ branch_id, ...body }) => send("rx", branch_id, body),
-          }}
+          request={{ branches, defaultBranchId: preset, send: sendEyes }}
         />
       ) : null}
     </main>
@@ -228,6 +229,13 @@ function ReviewDesk() {
     toast.success({ text: `ส่งคำขอ ${request.code} แล้ว`, detail: "อยู่ในแท็บรอตรวจ" });
     list.reload();
   }
+
+  const sendEyes: EyesRequestMode["send"] = async (branchId, eyes) => {
+    const { requests } = await api.post<{ requests: Request[] }>("/issue-requests/rx-eyes", { branch_id: branchId, eyes });
+    setAsking(null);
+    toast.success({ text: `ส่งคำขอ ${requests.map((r) => r.code).join(" และ ")} แล้ว`, detail: "อยู่ในแท็บรอตรวจ" });
+    list.reload();
+  };
 
   async function approve(r: Request, branchId: number | null | undefined, body: IssueBody | RxDraft) {
     const { request } = await api.post<{ request: Request }>(`/issue-requests/${r.id}/approve`, {
@@ -277,17 +285,10 @@ function ReviewDesk() {
       ) : null}
 
       {asking === "rx" ? (
-        <NewOrderDialog
+        <RxEyesForm
           mayCost={false}
           onClose={() => setAsking(null)}
-          onSaved={() => undefined}
-          request={{
-            initial: { branch_id: null },
-            branches,
-            eyebrow: "คำขอสั่งตัด RX",
-            submitLabel: "ส่งคำขอ",
-            send: ({ branch_id, ...body }) => send("rx", branch_id, body),
-          }}
+          request={{ branches, defaultBranchId: null, send: sendEyes }}
         />
       ) : null}
 

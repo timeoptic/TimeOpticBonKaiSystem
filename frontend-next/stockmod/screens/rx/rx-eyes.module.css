@@ -1,0 +1,62 @@
+/* เปิดใบ RX สองข้างในฟอร์มเดียว (RxEyesForm) */
+.set { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.head { display: flex; align-items: center; gap: var(--space-xs); padding: 0; min-block-size: 28px; font-size: var(--text-md); font-weight: 700; color: var(--color-ink); }
+legend.head { margin-block-end: var(--space-2xs); }
+.badge { display: inline-grid; place-items: center; inline-size: 28px; block-size: 28px; border-radius: 8px; background: var(--color-accent-2); color: var(--color-on-brand); font-size: var(--text-sm); font-weight: 700; }
+.card { padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule-2); border-radius: var(--radius-card); min-inline-size: 0; }
+.check { display: inline-flex; align-items: center; gap: var(--space-xs); min-block-size: 32px; color: var(--color-ink); cursor: pointer; }
+.check input { inline-size: 18px; block-size: 18px; accent-color: var(--color-accent); }
+.powers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-xs) var(--space-sm); }
+.powers :global(.input) { font-variant-numeric: tabular-nums; font-weight: 600; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
+.eyeFields { display: grid; gap: var(--space-sm); padding-block: var(--space-xs) 4px; padding-inline: 3px; }
+.foot {
+  position: sticky; inset-block-end: 0; z-index: var(--z-raised);
+  display: grid; gap: var(--space-xs);
+  padding-block: var(--space-sm); margin-block-end: calc(var(--space-sm) * -1);
+  border-block-start: 1px solid var(--color-rule-2); background: var(--color-card);
+}
+/* บนมือถือ .wizard__nav ติดขอบล่างเองอยู่แล้ว — ซ้อนใน .foot จะได้เงาสองชั้น */
+.foot :global(.wizard__nav) { position: static; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+
+/* เลนส์เดียวกัน | คนละเลนส์ — แผ่นสีเลื่อนไปช่องที่เลือก */
+.seg, .reveal, .lens { --rx-move: 280ms cubic-bezier(.22, 1, .36, 1); }
+.seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: var(--radius-input); background: var(--color-field); }
+.seg::before {
+  content: ""; position: absolute; inset-block: 4px; inset-inline-start: 4px; inline-size: calc(50% - 4px);
+  border-radius: calc(var(--radius-input) - 4px); background: var(--color-accent-2); transition: transform var(--rx-move);
+}
+.seg:has(.segItem:last-child input:checked)::before { transform: translateX(100%); }
+.segItem {
+  position: relative; display: grid; place-items: center; min-block-size: 38px; padding-inline: var(--space-xs);
+  border-radius: calc(var(--radius-input) - 4px); color: var(--color-ink-soft);
+  font-size: var(--text-sm); font-weight: 600; cursor: pointer; transition: color var(--rx-move);
+}
+.segItem:has(input:checked) { color: var(--color-on-brand); }
+.segItem:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+.segItem:has(input:disabled) { cursor: not-allowed; opacity: .6; }
+
+/* กางออก/หุบเข้า — ช่องว่างอยู่ในเนื้อหาที่หุบ หุบแล้วจึงไม่เหลือช่องโหว่ */
+.reveal {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 0fr; opacity: 0; min-inline-size: 0;
+  transition: grid-template-rows var(--rx-move), opacity var(--rx-move);
+}
+.reveal > div { min-block-size: 0; min-inline-size: 0; overflow: hidden; }
+.revealOpen { grid-template-rows: 1fr; opacity: 1; }
+@starting-style { .revealOpen { grid-template-rows: 0fr; opacity: 0; } }
+.segWrap { padding-block-end: var(--space-md); }
+.lensNext { padding-block-start: var(--space-md); }
+
+.lens { border: 1px solid transparent; border-radius: var(--radius-card); transition: padding var(--rx-move), border-color var(--rx-move); }
+.lensCard { padding: var(--space-sm) var(--space-md) var(--space-md); border-color: var(--color-rule-2); }
+.head > * { animation: rx-fade 280ms ease-out; }
+@keyframes rx-fade { from { opacity: 0; } }
+
+@media (pointer: coarse), (max-width: 34rem) { .check, .segItem { min-block-size: 44px; } }
+/* จอมือถือ: สี่ช่องในแถวเดียวแคบจน -10.50 ถูกตัด */
+@media (max-width: 34rem) { .powers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .seg::before, .segItem, .reveal, .lens { transition: none; }
+  .head > * { animation: none; }
+}
