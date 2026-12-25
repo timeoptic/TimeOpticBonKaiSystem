@@ -439,6 +439,10 @@ POST('/api/cases/:id/processes/:process/complete', function (array $req) {
        ช่องซึ่งหา SKU ไม่เจอ ควรถูกปฏิเสธตั้งแต่ยังไม่ได้บันทึกอะไรเลย ดีกว่าไป
        ตายกลางทางแล้วต้องถอนคืน */
     if ($process === 'sales') {
+        /* ใบสั่งตัดที่เปิดแล้วแต่ลืมบันทึกออเดอร์ — ยืนยันไปใบจะค้างในคลังโดยไม่ผูกกับเคส (CASE-2026-00559) */
+        if ($unsaved = rxUnsaved((int) $id)) {
+            bad('มีใบสั่ง ' . implode(', ', $unsaved) . ' ที่ยังไม่ได้บันทึกเข้าออเดอร์ — ไปที่ขั้นขาย กดบันทึกออเดอร์ก่อน แล้วค่อยยืนยัน');
+        }
         foreach (CaseStock::plan($c) as $line) {
             if ($line['missing']) {
                 bad($line['missing']);

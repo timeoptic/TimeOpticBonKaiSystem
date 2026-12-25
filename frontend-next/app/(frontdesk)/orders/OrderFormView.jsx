@@ -34,6 +34,7 @@ import { EyewearHistory } from '../../../components/EyewearHistory.jsx';
 import { ListSelect } from '../../../components/Selects.jsx';
 import { StepEmployeeSelect } from '../../../components/StepEmployeeSelect.jsx';
 import { StockEmbedModal } from '../../../components/StockEmbedModal.jsx';
+import { useProcessActions } from '../../../components/ProcessShell.jsx';
 import { RxConfirmModal, RxFinalRef, RxStatus } from '../../../components/RxValidation.jsx';
 import { RX_KIND_LABEL } from '../../../lib/constants.js';
 import {
@@ -84,6 +85,13 @@ const savedSlots = (o) => ({
   r: savedSlot1(o?.lens_product_id, o?.lens_r_rx_id ? null : o?.lens_catalog_r, o?.lens_r_rx_id),
   l: savedSlot1(o?.right_lens_product_id, o?.lens_l_rx_id ? null : o?.lens_catalog_l, o?.lens_l_rx_id),
 });
+/** ใบสั่งตัดที่ช่องนี้บันทึกไว้ เทียบกับใบในฟอร์ม — เปลี่ยนใบหรือแก้รุ่นเลนส์ = ยังไม่ได้บันทึก */
+const rxSig = (rx) => (rx?.id ? `${Number(rx.id)}|${rx.sku || ''}` : '');
+const savedRxOf = (o, side) => (o?.[`lens_${side}_rx_id`]
+  ? { id: Number(o[`lens_${side}_rx_id`]), referenceDoc: o[`lens_${side}_rx_doc`] || '', sku: o[`lens_${side}_sku`] || '' }
+  : null);
+const EYE = { r: 'right', l: 'left' };
+const SLOT = { r: 'lensOd', l: 'lensOs' };
 const sameSlot = (a, b) => (!a || !b ? !a && !b : a.kind === b.kind && a.ref === b.ref);
 
 /** บรรทัดรองของการ์ดเลนส์สั่งตัด — รูปเดียวกับบรรทัดรองของเลนส์ที่เลือกจากสต็อก */
@@ -241,8 +249,12 @@ export function OrderFormView({
       } else if (customerId) {
         customer = await api.get('/api/customers/' + customerId);
       }
+      /* ใบสั่งตัดที่เปิดจากเคสนี้แล้วแต่ยังไม่ได้บันทึก — อ่านไม่ได้ก็เปิดฟอร์มต่อ คลังกันเปิดซ้ำอีกชั้น */
+      const openRx = caseId
+        ? await api.get('/stock-api/rx/open', { case_id: caseId }).catch(() => null)
+        : null;
       return {
-        o, caseId, customerId, customer,
+        o, caseId, customerId, customer, openRx,
       };
     })();
   }, [editing, id, queryCase, queryCustomer]);
@@ -316,9 +328,55 @@ export function OrderFormView({
   /* เปิดฟอร์ม: อ่านค่า Final ของเคส (ค่าอ้างอิง + ค่าตั้งต้นช่องค้นหา) และตรวจเลนส์ที่บันทึกไว้ */
   useEffect(() => {
     if (!data?.caseId) return;
-    runRxCheck(data.caseId, savedSlots(data.o));
+    /* ใบที่เปิดค้างไว้กลับมาขึ้นการ์ด แทนเลนส์ที่ออเดอร์จำไว้ของข้างนั้น — เหมือนตอนเพิ่งเปิดใบ */
+    const slots = savedSlots(data.o);
+    const o1 = data.o || {};
+    for (const side of ['r', 'l']) {
+      const open = data.openRx?.[EYE[side]];
+      if (!open || open.linked) continue;
+      slots[side] = { kind: 'rx', ref: open.id };
+      setRxLens((m) => ({ [side]: open, ...m }));
+      setItems((m) => {
+        const now = m ?? {
+          frame: o1.frame || null,
+          lensOd: savedLens(o1.left_lens, o1.lens_catalog_r),
+          lensOs: savedLens(o1.right_lens, o1.lens_catalog_l),
+        };
+        return now[SLOT[side]] ? { ...now, [SLOT[side]]: null } : m;
+      });
+    }
+    runRxCheck(data.caseId, slots);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
+
+  /* ── ใบสั่งตัดที่ยังไม่ได้บันทึกเข้าออเดอร์ (ร้านสั่ง 25 ธ.ค. 2026) ─────────────
+     ใบเกิดในคลังทันทีที่สั่ง แต่ออเดอร์จำมันเมื่อบันทึกเท่านั้น · กดยืนยันขั้นขายจึงบันทึกออเดอร์
+     ให้ก่อน (CASE-2026-00559: ยืนยันเลยโดยไม่บันทึก กลับมาช่องว่าง สั่งใหม่จนได้ 4 ใบ)
+     rxSaved = ใบที่บันทึกสำเร็จในหน้านี้ — `data` ไม่ถูกโหลดใหม่หลังบันทึก */
+  const [rxSaved, setRxSaved] = useState({});
+  const linkedRx = (side) => (rxSaved[side] !== undefined ? rxSaved[side] : savedRxOf(data?.o, side));
+  const rxUnsaved = (side) => rxLens[side] !== undefined && rxSig(rxLens[side]) !== rxSig(linkedRx(side));
+  const anyRxUnsaved = !!data && (rxUnsaved('r') || rxUnsaved('l'));
+  const saveWait = useRef(null);
+  const saveFirst = useRef(null);
+  saveFirst.current = () => {
+    if (locked) {
+      err(new Error('มีใบสั่งตัด RX ที่ยังไม่ได้บันทึก — กด "เปิดการแก้ไข" แล้วบันทึกออเดอร์ก่อนยืนยัน'));
+      return false;
+    }
+    const form = formRef.current;
+    if (!form || !form.reportValidity()) return false;
+    return new Promise((resolve) => {
+      saveWait.current = resolve;
+      form.requestSubmit();
+    });
+  };
+  const registerActions = useProcessActions()?.register;
+  useEffect(() => {
+    if (!registerActions || !anyRxUnsaved) return undefined;
+    registerActions({ beforeComplete: () => saveFirst.current() });
+    return () => registerActions({});
+  }, [registerActions, anyRxUnsaved]);
 
   /* ประวัติแว่นเดิม — ยิงแยกจากตัวออเดอร์เพราะลูกค้าเปลี่ยนได้ทีหลัง เมื่อคนขายเลือก
      จาก Picker ในโหมดออเดอร์ลอย (ไม่มีเคส) ต้องโหลดประวัติของคนใหม่ตามไปด้วย
@@ -461,6 +519,21 @@ export function OrderFormView({
     setRxLens((m) => ({ ...m, [side]: null }));
     setAutoSave((n) => n + 1);
     runRxCheck(caseId, slotsWith({}, { [side]: null }));
+  };
+
+  /** ปุ่มสั่งตัด — มีใบค้างอยู่แล้ว (เช่นเปิดไว้จากอีกเครื่อง) เอาใบนั้นขึ้นการ์ดแทนการเปิดใบใหม่ */
+  const orderRx = async (side) => {
+    if (caseId) {
+      const open = (await api.get('/stock-api/rx/open', { case_id: caseId }).catch(() => null))?.[EYE[side]];
+      if (open) {
+        if (picked[SLOT[side]]) setItems({ ...picked, [SLOT[side]]: null });
+        setRxLens((m) => ({ ...m, [side]: open }));
+        ok(`ข้างนี้มีใบสั่ง ${open.referenceDoc} อยู่แล้ว — ใช้ใบเดิม กด "ล้าง" ก่อนถ้าต้องการสั่งใหม่`);
+        runRxCheck(caseId, slotsWith({ [SLOT[side]]: null }, { [side]: open }), side);
+        return;
+      }
+    }
+    setRxFor(side);
   };
 
   /* ── Prescription Validation (ต่อ) ─────────────────────────────────────── */
@@ -654,11 +727,13 @@ export function OrderFormView({
         }
       }
       setRxConfirm({});
+      setRxSaved({ r: rxOf('r'), l: rxOf('l') });
       ok(editing ? 'บันทึกออเดอร์แล้ว' : 'เปิดออเดอร์ ' + saved.invoice_code + ' เรียบร้อย');
       onSaved?.(saved);
       if (!embedded) {
         router.push(caseId ? '/cases/detail?id=' + caseId : '/orders/detail?id=' + oid);
       }
+      return true;
     } catch (ex) {
       /* ด่านฝั่ง API จับได้ (เช่น มีคนแก้ Final ระหว่างนี้) — เปิดกล่องยืนยันของข้างนั้น */
       if (ex.reason === 'rx_unconfirmed' && ex.data?.rx_check) {
@@ -668,6 +743,17 @@ export function OrderFormView({
       err(ex);
     }
     return undefined;
+  };
+
+  /* ปุ่มยืนยันขั้นขายรอผลของการบันทึกตรงนี้ (saveFirst) */
+  const submitOrder = async (body) => {
+    let done = false;
+    try {
+      done = (await save(body)) === true;
+    } finally {
+      saveWait.current?.(done);
+      saveWait.current = null;
+    }
   };
 
   const cancelHref = editing
@@ -788,7 +874,7 @@ export function OrderFormView({
         </Card>
       </Split>
 
-      <form ref={formRef} onSubmit={onSubmit(save)}>
+      <form ref={formRef} onSubmit={onSubmit(submitOrder)}>
         {/* ล็อก = ปิดทุกช่องในครั้งเดียว · display:contents ไม่ให้กล่องนี้เปลี่ยนเลย์เอาต์
             pointerEvents กันแถวในรายการที่กดได้แต่ไม่ใช่ปุ่ม ซึ่ง disabled ไปไม่ถึง */}
         {locked ? <style>{'.order-form-locked .card{opacity:.65}'}</style> : null}
@@ -993,6 +1079,7 @@ export function OrderFormView({
                         {asking === side ? 'ยกเลิกใบสั่งนี้ในคลังด้วย?' : rxSub(rx)}
                       </span>
                       <span className="p-id">{rx.referenceDoc}</span>
+                      {rxUnsaved(side) ? <Badge kind="warn">ยังไม่ได้บันทึกออเดอร์</Badge> : null}
                       {asking === side ? null : (
                         <RxArrival arrivedAt={rx.arrivedAt} scrappedAt={rx.scrappedAt} scraps={rx.scraps} />
                       )}
@@ -1067,7 +1154,7 @@ export function OrderFormView({
                         type="button"
                         className="btn btn-light btn-sm"
                         style={{ marginBottom: 10 }}
-                        onClick={() => setRxFor(side)}
+                        onClick={() => orderRx(side)}
                       >
                         <Icon name="glasses" /> {item ? 'สั่งตัดเลนส์ RX แทน' : 'สั่งตัดเลนส์ RX'} ({side.toUpperCase()})
                       </button>
@@ -1158,6 +1245,7 @@ export function OrderFormView({
           <StockEmbedModal
             what="rx"
             side={rxFor}
+            caseId={caseId}
             /* ค่าตั้งต้นของใบสั่งตัด = Final ของเคส (minus-cyl) · แก้ได้ในใบ แล้วระบบตรวจซ้ำ */
             powers={rxCheck?.final?.[rxFor]?.rx ?? null}
             title={`สั่งตัดเลนส์ ${rxFor === 'r' ? 'ขวา (R)' : 'ซ้าย (L)'}`}

@@ -38,8 +38,15 @@ export default function EmbeddedRxOrder() {
     return { sph: q.get("sph") ?? "", cyl: q.get("cyl") ?? "", axis: q.get("axis") ?? "", add: q.get("add") ?? "" };
   });
 
+  /* เคสที่สั่ง (`?case=…`) */
+  const [shopCase] = useState<number | null>(() => {
+    if (typeof window === "undefined") return null;
+    return Number(new URLSearchParams(window.location.search).get("case")) || null;
+  });
+
   return (
     <NewOrderDialog
+      shopCase={shopCase}
       lensOnly
       eyeSide={eyeSide}
       powers={powers}

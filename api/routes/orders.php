@@ -157,6 +157,32 @@ function rxLensState(int $rxId): array
     return $out;
 }
 
+/**
+ * เลขใบสั่งตัด RX ที่เปิดจากเคสนี้แล้วยังไม่ได้บันทึกเข้าออเดอร์ (ร้านสั่ง 25 ธ.ค. 2026)
+ *
+ * นับเฉพาะใบใหม่กว่าใบที่ช่องนั้นผูกอยู่ · ช่องที่บันทึกเลนส์อื่นไว้ก็นับ เพราะใบ RX เปิดมาแทนเลนส์นั้น · กติกาเดียวกับ Rx::openForCase ฝั่งคลัง
+ *
+ * @return list<string>
+ */
+function rxUnsaved(int $caseId): array
+{
+    $o = Db::get('SELECT lens_r_rx_id, lens_l_rx_id FROM custom_orders WHERE case_id = ? ORDER BY id DESC LIMIT 1', $caseId) ?: [];
+    $docs = [];
+    foreach (['right' => 'r', 'left' => 'l'] as $eye => $side) {
+        $row = Db::get(
+            'SELECT g.reference_doc FROM rx_orders r JOIN inventory_logs g ON g.id = r.log_id
+              WHERE r.case_id = ? AND r.eye_side = ? AND r.cancelled_at IS NULL AND r.log_id > ?
+                AND NOT EXISTS (SELECT 1 FROM custom_orders x WHERE x.lens_r_rx_id = r.log_id OR x.lens_l_rx_id = r.log_id)
+              ORDER BY r.log_id DESC LIMIT 1',
+            $caseId, $eye, (int) ($o["lens_{$side}_rx_id"] ?? 0)
+        );
+        if ($row) {
+            $docs[] = (string) $row['reference_doc'];
+        }
+    }
+    return $docs;
+}
+
 function orderVals(array $b): array
 {
     $b = rxFollow(rxLensSpec($b));

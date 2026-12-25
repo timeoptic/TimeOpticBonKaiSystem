@@ -23,7 +23,7 @@ import { useToast } from './Toast.jsx';
 
 const EMBED_MESSAGE = 'timeoptic:embed';
 
-export function StockEmbedModal({ what, type, side, powers = null, title, onClose, onProduct, onRx }) {
+export function StockEmbedModal({ what, type, side, caseId = null, powers = null, title, onClose, onProduct, onRx }) {
   const { err } = useToast();
   const [ready, setReady] = useState(false);
   const busy = useRef(false);
@@ -34,6 +34,8 @@ export function StockEmbedModal({ what, type, side, powers = null, title, onClos
      (Prescription Validation) · ใบสั่งถามค่าสายตาเฉพาะเมื่อส่งมา */
   const rxQuery = new URLSearchParams();
   if (side) rxQuery.set('side', side);
+  /* เคสที่สั่ง — ใบจำเคสตั้งแต่เปิด และคลังไม่ให้ข้างเดิมมีใบค้างซ้ำ */
+  if (caseId) rxQuery.set('case', String(caseId));
   if (powers) {
     rxQuery.set('rx', '1');
     for (const k of ['sph', 'cyl', 'axis', 'add']) if (powers[k]) rxQuery.set(k, powers[k]);

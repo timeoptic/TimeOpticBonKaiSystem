@@ -48,6 +48,11 @@ final class Rx
         $cost = self::cost($req);
         $spec = self::spec($req);
         $branchId = self::branch($req);
+        $caseId = self::positive($req, 'case_id');
+        $droppedId = self::positive($req, 'dropped_id');
+        if ($caseId !== null && $spec['eye_side'] === null) {
+            throw ApiError::badRequest('เปิดใบสั่งจากเคสต้องบอกข้างตา', 'bad_eye_side');
+        }
 
         /**
          * Two prices on one sheet, and they are not the same permission.
@@ -88,7 +93,11 @@ final class Rx
             }
         }
 
-        $id = Db::tx(static function (PDO $pdo) use ($p, $doc, $note, $cost, $spec, $actorId, $branchId): int {
+        $id = Db::tx(static function (PDO $pdo) use ($p, $doc, $note, $cost, $spec, $actorId, $branchId, $caseId, $droppedId): int {
+            if ($caseId !== null) {
+                self::mustBeOnlyOpen($caseId, $spec['eye_side'], $droppedId);
+            }
+
             /* ราคาขายลงสมุดด้วย ไม่ใช่อยู่แต่บน rx_orders — หน้าความเคลื่อนไหวอ่าน
                จากสมุดอย่างเดียว ถ้าไม่ลงไว้ ใบสั่งตัดจะเป็นแถวที่ไม่มีราคาขายเลย */
             $pdo->prepare(
@@ -105,11 +114,11 @@ final class Rx
             // The prescription belongs to this job, not to the lens model it was
             // cut from — see the note on the migration that made this table.
             $pdo->prepare(
-                'INSERT INTO rx_orders (log_id, branch_id, eye_side, sph, cyl, axis, add_power, sale_price)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO rx_orders (log_id, branch_id, eye_side, sph, cyl, axis, add_power, sale_price, case_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([
                 $logId, $branchId, $spec['eye_side'], $spec['sph'], $spec['cyl'],
-                $spec['axis'], $spec['add_power'], $spec['sale_price'],
+                $spec['axis'], $spec['add_power'], $spec['sale_price'], $caseId,
             ]);
 
             return $logId;
@@ -125,6 +134,81 @@ final class Rx
             'awaitingCost'  => $cost === null,
             'wasOutOfStock' => !(bool) $p['is_custom_made'],
         ];
+    }
+
+    /** เลข id ที่ส่งมาหรือไม่ก็ได้ · @param array<string,mixed> $req */
+    private static function positive(array $req, string $key): ?int
+    {
+        $v = $req[$key] ?? null;
+        if ($v === null || $v === '') {
+            return null;
+        }
+        $id = filter_var($v, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false) {
+            throw ApiError::badRequest("{$key} ต้องเป็นเลขจำนวนเต็มบวก", 'bad_id');
+        }
+        return $id;
+    }
+
+    /**
+     * ใบสั่งตัดที่ยังเดินอยู่ของแต่ละข้างในเคสนี้ (ร้านสั่ง 25 ธ.ค. 2026)
+     *
+     * ใบเกิดในคลังทันทีที่กดสั่งตัด แต่ออเดอร์จำมันเมื่อกดบันทึกเท่านั้น · `linked` = false คือใบที่
+     * เปิดแล้วยังไม่ได้บันทึก หน้าขายเอากลับมาขึ้นการ์ด ไม่งั้นคนขายเห็นช่องว่างแล้วสั่งซ้ำ
+     *
+     * มีหลายใบ = เอาใบล่าสุด: ใบเก่ากว่ามีอยู่ได้เฉพาะเมื่อคนขายกดล้างมันแล้วเปิดใบใหม่
+     * (`dropped_id`) รอยกเลิกตอนบันทึก หรือยกเลิกไม่สำเร็จเพราะลงราคาไปแล้ว
+     *
+     * @return array{right:?array<string,mixed>,left:?array<string,mixed>}
+     */
+    public static function openForCase(int $caseId): array
+    {
+        $out = [];
+        foreach (['right' => ['r', 'l'], 'left' => ['l', 'r']] as $side => [$slot, $other]) {
+            $row = Db::one(
+                "SELECT g.id, g.reference_doc, p.sku, p.name, r.arrived_at,
+                        EXISTS (SELECT 1 FROM custom_orders o WHERE o.lens_{$slot}_rx_id = g.id) AS linked
+                   FROM rx_orders r
+                   JOIN inventory_logs g ON g.id = r.log_id
+                   JOIN products p ON p.id = g.product_id
+                  WHERE r.cancelled_at IS NULL
+                    AND (g.id IN (SELECT lens_{$slot}_rx_id FROM custom_orders WHERE case_id = ?)
+                         OR (r.case_id = ? AND r.eye_side = ?
+                             AND NOT EXISTS (SELECT 1 FROM custom_orders x WHERE x.lens_{$other}_rx_id = g.id)))
+                  ORDER BY g.id DESC LIMIT 1",
+                [$caseId, $caseId, $side],
+            );
+            $out[$side] = $row === null ? null : [
+                'id'           => (int) $row['id'],
+                'referenceDoc' => $row['reference_doc'],
+                'sku'          => $row['sku'],
+                'name'         => $row['name'],
+                'arrivedAt'    => $row['arrived_at'],
+                'linked'       => (bool) $row['linked'],
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * ข้างหนึ่งของเคสมีใบที่ยังเดินอยู่ได้ใบเดียว — CASE-2026-00559 เคยได้ข้างเดียว 4 ใบ
+     *
+     * ล็อกแถวเคสก่อนดู สองหน้าจอที่กดพร้อมกันจึงเข้าคิว · เรียกในทรานแซกชันของการเปิดใบ
+     */
+    private static function mustBeOnlyOpen(int $caseId, string $side, ?int $droppedId): void
+    {
+        if (Db::value('SELECT id FROM cases WHERE id = ? FOR UPDATE', [$caseId]) === null) {
+            throw ApiError::badRequest('ไม่พบเคสนี้', 'bad_case');
+        }
+        $open = self::openForCase($caseId)[$side];
+        if ($open !== null && $open['id'] !== $droppedId) {
+            throw ApiError::conflict(
+                'rx_exists',
+                'เคสนี้' . ($side === 'right' ? 'ข้างขวา (R)' : 'ข้างซ้าย (L)') . " มีใบสั่ง {$open['referenceDoc']} อยู่แล้ว"
+                    . ' — ปิดกล่องนี้แล้วใช้ใบเดิม หรือกด "ล้าง" ที่ใบเดิมก่อนถ้าจะสั่งใหม่',
+                ['id' => $open['id'], 'referenceDoc' => $open['referenceDoc']],
+            );
+        }
     }
 
     /**
@@ -718,7 +802,7 @@ final class Rx
     {
         $row = Db::one(
             'SELECT g.id, g.product_id, g.unit_cost, g.reference_doc, p.sku, p.name, p.is_custom_made,
-                    r.branch_id, r.eye_side, r.sph, r.cyl, r.axis, r.add_power, r.sale_price,
+                    r.branch_id, r.eye_side, r.sph, r.cyl, r.axis, r.add_power, r.sale_price, r.case_id,
                     r.scrapped_at, nx.log_id AS next_id, nxg.reference_doc AS next_doc
              FROM inventory_logs g
              JOIN products p ON p.id = g.product_id
@@ -780,11 +864,11 @@ final class Rx
 
         $pdo->prepare(
             'INSERT INTO rx_orders
-               (log_id, branch_id, eye_side, sph, cyl, axis, add_power, sale_price, replaces_log_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+               (log_id, branch_id, eye_side, sph, cyl, axis, add_power, sale_price, replaces_log_id, case_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $newId, $old['branch_id'], $old['eye_side'], $old['sph'], $old['cyl'],
-            $old['axis'], $old['add_power'], $old['sale_price'], $oldId,
+            $old['axis'], $old['add_power'], $old['sale_price'], $oldId, $old['case_id'],
         ]);
 
         self::moveCaseLink($pdo, $oldId, $newId);
@@ -1217,6 +1301,7 @@ final class Rx
      * หน้าเคสเก็บ id แถว RX_ORDER ไว้ที่ `custom_orders.lens_r_rx_id / lens_l_rx_id` · อ่าน
      * ทางนี้ทางเดียวได้ทั้งเลขเคส ข้างตา และพนักงานผู้ขาย โดยไม่ต้องให้ใครกรอกซ้ำ · หนึ่งใบ
      * สั่งอยู่ในช่องเดียวของออเดอร์เดียว — หน้าเคสเปิดใบใหม่ทุกครั้งที่สั่ง ไม่เอาใบเดิมไปผูกซ้ำ
+     * ใบที่เปิดจากเคสแต่ยังไม่ได้บันทึกเข้าออเดอร์ อ่านเคสจาก `rx_orders.case_id` (044)
      *
      * ใบที่เจียร์เสียแล้วมีใบแทน (039): ช่องของออเดอร์ย้ายไปชี้ใบแทนแล้ว ใบที่เสียจึงหาเคสของ
      * ตัวเองผ่านใบที่มาแทนมัน (`nx`) — ไม่งั้นใบที่เสียจะเสียเลขเคสไปด้วย แล้วค้นด้วยเลขเคส
@@ -1232,6 +1317,12 @@ final class Rx
                      UNION ALL
                      SELECT lens_l_rx_id, 'left', case_id, employee_id
                        FROM custom_orders WHERE lens_l_rx_id IS NOT NULL
+                     UNION ALL
+                     SELECT d.log_id, d.eye_side, d.case_id, NULL
+                       FROM rx_orders d
+                      WHERE d.case_id IS NOT NULL
+                        AND d.log_id NOT IN (SELECT lens_r_rx_id FROM custom_orders WHERE lens_r_rx_id IS NOT NULL)
+                        AND d.log_id NOT IN (SELECT lens_l_rx_id FROM custom_orders WHERE lens_l_rx_id IS NOT NULL)
                  ) lk ON lk.rx_id = COALESCE(nx3.log_id, nx2.log_id, nx.log_id, g.id)
                  LEFT JOIN cases cs ON cs.id = lk.case_id
                  LEFT JOIN employees e ON e.id = lk.employee_id

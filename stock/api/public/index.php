@@ -412,6 +412,15 @@ Http::post('/api/rx/eyes', static function (): array {
  * The number the next order would be given, so the form can show it before the
  * save rather than after. Read only — the number is claimed by POST /api/rx.
  */
+Http::get('/api/rx/open', static function (): array {
+    Auth::require();
+    $case = (string) ($_GET['case_id'] ?? '');
+    if (!ctype_digit($case)) {
+        throw ApiError::badRequest('case_id ต้องเป็นตัวเลข');
+    }
+    return Rx::openForCase((int) $case);
+});
+
 Http::get('/api/rx/next-doc', static function (): array {
     Auth::require();
     return ['referenceDoc' => Rx::nextDoc()];

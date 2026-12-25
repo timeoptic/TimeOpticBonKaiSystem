@@ -1403,7 +1403,10 @@ export function NewOrderDialog({
   onSaved,
   request = null,
   powers = null,
+  shopCase = null,
 }: {
+  /** เคสหน้าร้านที่สั่งใบนี้ */
+  shopCase?: number | null;
   /** กรอกเป็นคำขอจากสาขา ไม่ใช่เปิดใบสั่งตรง — ดู `RxRequestMode` */
   request?: RxRequestMode | null;
   /**
@@ -1705,7 +1708,11 @@ export function NewOrderDialog({
 
       const { order } = await api.post<{
         order: { id: number; sku: string; name: string; referenceDoc: string; awaitingCost: boolean };
-      }>("/rx", { ...body, unit_cost: mayCost && sheet.cost.trim() ? sheet.cost.trim() : null });
+      }>("/rx", {
+        ...body,
+        unit_cost: mayCost && sheet.cost.trim() ? sheet.cost.trim() : null,
+        ...(shopCase ? { case_id: shopCase } : {}),
+      });
 
       onSaved(order.referenceDoc, order.awaitingCost, order);
     } catch (err) {
